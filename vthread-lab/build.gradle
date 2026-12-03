@@ -1,0 +1,37 @@
+// X-6 가상 스레드 pinning 실험 — docs/vthread-pinning-design.md
+//
+// 셀 하나 실행:
+//   ./gradlew :vthread-lab:bootRun -PrunJdk=25 --args="run --threads=virtual --mode=sync-io --tasks=64"
+// 매트릭스 (JDK × 스레드 모델 × mode × 동시 작업 수 × 반복):
+//   scripts/vthread/run-matrix.sh
+// 구버전 드라이버(H4):
+//   ./gradlew :vthread-lab:bootJar -PpgjdbcVersion=42.5.6
+plugins {
+    id 'org.springframework.boot'
+}
+
+dependencies {
+    implementation project(':common')
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    implementation 'org.hdrhistogram:HdrHistogram:2.2.2'
+
+    // 직접 적은 버전은 BOM 보다 우선한다. 없으면 Boot BOM 버전.
+    String pgjdbc = findProperty('pgjdbcVersion')
+    runtimeOnly(pgjdbc ? "org.postgresql:postgresql:${pgjdbc}" : 'org.postgresql:postgresql')
+}
+
+springBoot {
+    mainClass = 'com.tuninglab.vthread.VthreadApplication'
+}
+
+// bootRun 에 JVM 옵션을 넘긴다: -PjvmArgs="-Djdk.virtualThreadScheduler.parallelism=4 -Xmx1g"
+tasks.named('bootRun') {
+    String extra = findProperty('jvmArgs')
+    if (extra) jvmArgs(extra.split(/\s+/) as List)
+}
+
+// run-matrix.sh 가 -PrunJdk 에 해당하는 JDK 경로를 받아 가는 용도 (없으면 foojay 로 받는다)
+tasks.register('printJavaHome') {
+    def launcher = javaToolchains.launcherFor(java.toolchain)
+    doLast { println "JAVA_HOME=" + launcher.get().metadata.installationPath.asFile.absolutePath }
+}

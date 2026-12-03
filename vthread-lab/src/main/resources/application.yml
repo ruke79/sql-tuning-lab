@@ -1,0 +1,18 @@
+spring:
+  main:
+    web-application-type: none
+    banner-mode: off
+
+# 기본은 docker/docker-compose.yml 의 PostgreSQL. 다른 인스턴스는 환경변수로.
+vthread:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/tuninglab}
+    username: ${DB_USERNAME:tuner}
+    password: ${DB_PASSWORD:tuner}
+
+logging:
+  level:
+    root: warn
+    com.tuninglab: info
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level %logger{0} - %msg%n"
