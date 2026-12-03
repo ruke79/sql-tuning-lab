@@ -359,7 +359,14 @@ gh-ost の戦略（`lock_timeout` + リトライ）を移植したところ **29
 「説明できると言っている技術的命題を、実際に動かして再現できるか」を判定する検証ラボです。
 Spring 7・JPA 7・並行処理 5・JVM 7・DB 25 の計51件を PostgreSQL 16.13
 （プライマリ＋ストリーミングレプリカ）の実環境で実行し、**51件すべて CONFIRMED**
-（REFUTED・INCONCLUSIVE・ERROR はゼロ）。
+（REFUTED・INCONCLUSIVE・ERROR はゼロ）。Spring Boot 4.2（Hibernate 7.4）への移行後も、
+JDK 21・JDK 25 の両方で 51件すべて CONFIRMED です。
+
+- 移行の途中で JPA-06 が一度 **REFUTED** になりました。「コレクション fetch join + ページングは
+  SQL に limit が付かず、全件をメモリで切る」という命題は Hibernate 6 では正しかったものの、
+  Hibernate 7 はルートエンティティだけをサブクエリで `fetch first` して DB 側でページングし、
+  コレクションも欠けずに取得します。命題を「バージョンによって答えが変わる」形に書き直し、
+  実行中の Hibernate のメジャーバージョンで期待値を切り替えるようにしました
 
 - CDC は `wal_level` を `logical` に上げなければ判定できませんでした。ただし logical は
   UPDATE あたり WAL が約80バイト増えるため、書き込みコストの測定基準は `replica` に戻しています

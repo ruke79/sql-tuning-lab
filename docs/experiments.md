@@ -5307,6 +5307,25 @@ UPDATE 당 WAL 을 약 80바이트 늘리므로(§T-8 쓰기 비용이 그만큼
 `recovery_min_apply_delay=2s`로 관측 창을 인위적으로 열어야 CONFIRMED가 됐다 — 같은
 호스트라 복제가 수 ms 안에 따라잡으면 "쓰기 직후 옛 값이 보인다"는 창 자체가 안 열린다.
 
+**Spring Boot 4.2 이행 후 (Hibernate 7.4.15, 2026-12-03)**: JDK 21 과 JDK 25 에서 각각 **51건 전부
+CONFIRMED**. 다만 그 사이에 **JPA-06 이 한 번 REFUTED 가 됐다.** 원래 명제는 "컬렉션 fetch join +
+페이징은 SQL 에 limit 이 붙지 않고 전건을 읽어 메모리에서 자른다(HHH90003004, OOM 위험)" — Boot 3.3
+(Hibernate 6) 에서는 맞았다. Hibernate 7.4 가 만든 SQL 은 이랬다:
+
+```sql
+select a1_0.id, b1_0.author_id, b1_0.id, b1_0.title, a1_0.name
+from (select distinct a1_0.id, a1_0.name from author a1_0
+      offset ? rows fetch first ? rows only) a1_0(id, name)
+left join book b1_0 on a1_0.id = b1_0.author_id
+```
+
+루트 엔티티만 서브쿼리에서 잘라 DB 가 페이징하고, 컬렉션은 바깥 조인으로 온전히 채운다(작가 2명,
+각 4권 — 잘리지 않음). `distinct` 를 빼도 같은 모양이다. 면접 답으로서 정확한 것은 "메모리에서
+자른다"가 아니라 **"버전에 따라 다르다 — 6 까지는 메모리, 7 부터는 서브쿼리"** 이므로, 명제를 그렇게
+고치고 실행 중인 Hibernate 메이저 버전으로 기대값을 고르게 했다. 버전과 무관하게 이식성 있는 답은
+여전히 `@BatchSize`(JPA-05)다. 라이브러리를 올리면 **이미 검증한 명제도 다시 깨질 수 있다** — 이
+랩을 버전 이행 때마다 다시 돌리는 이유다.
+
 **verify-lab-kafka**: MSA 명제를 실물 브로커로 검증하는 8번째 모듈. Docker 데몬이 없어
 Kafka 3.9.1 tarball의 KRaft 단일 노드를 자바 프로세스로 직접 띄웠다(`scripts/verify/
 kafka-local.sh`). **7케이스 전부 CONFIRMED**(파티션 순서/컨슈머 랙/DLQ/Exactly-Once/
