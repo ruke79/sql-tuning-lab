@@ -1,7 +1,7 @@
 plugins {
     id 'java'
     id 'org.springframework.boot' version "${springBootVersion}" apply false
-    id 'io.spring.dependency-management' version '1.1.6' apply false
+    id 'io.spring.dependency-management' version '1.1.7' apply false
 }
 
 allprojects {
@@ -13,17 +13,28 @@ allprojects {
     }
 }
 
+// 컴파일 기준과 실행 JDK 를 분리한다.
+//   javaRelease : --release 값 (gradle.properties)
+//   runJdk      : 테스트/실행 JDK (-PrunJdk=25 로 덮어씀). 컴파일 툴체인도 이 JDK 를 쓰되
+//                 --release 로 바이트코드는 javaRelease 에 고정 → 같은 바이트코드를 JDK 만 바꿔 측정.
+def javaRelease = (findProperty('javaRelease') ?: '21') as int
+def runJdk      = (findProperty('runJdk') ?: javaRelease.toString()) as int
+if (runJdk < javaRelease) {
+    throw new GradleException("runJdk($runJdk) 는 javaRelease($javaRelease) 이상이어야 한다")
+}
+
 subprojects {
     apply plugin: 'java'
     apply plugin: 'io.spring.dependency-management'
 
     java {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        toolchain {
+            languageVersion = JavaLanguageVersion.of(runJdk)
+        }
     }
 
     tasks.withType(JavaCompile).configureEach {
-        options.release = 17
+        options.release = javaRelease
         options.encoding = 'UTF-8'
     }
 
@@ -35,9 +46,13 @@ subprojects {
 
     dependencies {
         testImplementation 'org.springframework.boot:spring-boot-starter-test'
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     }
 
     tasks.withType(Test).configureEach {
         useJUnitPlatform()
+        // 어느 JDK 로 돌았는지 결과에 남긴다 (측정 기록용)
+        systemProperty 'lab.runJdk', runJdk
+        doFirst { logger.lifecycle("[${project.path}:${name}] JDK ${javaLauncher.get().metadata.javaRuntimeVersion}") }
     }
 }

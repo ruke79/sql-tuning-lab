@@ -1,7 +1,7 @@
 # SQL Tuning Lab
 
 ベンチマークデータセット5種（TPC-H, TPC-DS, pgbench, sysbench, GitHub Archive）で
-SQL チューニングを検証する Spring Boot（Java 17）+ Gradle マルチモジュールプロジェクトです。
+SQL チューニングを検証する Spring Boot 4.2（Java 21）+ Gradle マルチモジュールプロジェクトです。
 以下は実際に測定した主な結果です。詳細は
 [docs/experiments-ja.md](docs/experiments-ja.md)（実測値のみを抜き出した日本語サマリ）
 または [docs/experiments.md](docs/experiments.md)（韓国語・手順と考察を含む全文）を参照してください。
@@ -68,7 +68,7 @@ X-5（オンラインインデックス作成）は512行での構造検証ま�
 
 
 5개 벤치마크 데이터셋(TPC-H, TPC-DS, pgbench, sysbench, GitHub Archive)으로
-SQL 튜닝을 연습하는 Spring Boot(Java 17) + Gradle 멀티모듈 프로젝트.
+SQL 튜닝을 연습하는 Spring Boot 4.2(Java 21) + Gradle 멀티모듈 프로젝트.
 
 ## 벤치마크 개요
 
@@ -108,7 +108,8 @@ docker exec tuninglab-clickhouse clickhouse-client --user tuner --password tuner
 
 ## 요구사항
 
-- Java 17+ (Gradle toolchain이 17 바이트코드로 컴파일)
+- Java 21+ (Gradle toolchain이 `--release 21` 로 컴파일. `-PrunJdk=25` 를 주면 같은 바이트코드를
+  JDK 25 에서 테스트·실행한다. 해당 JDK 가 없으면 foojay 로 자동 다운로드)
 - Docker + Docker Compose
 - 디스크: 소규모 실습 ~5GB / 1억 건 구성 시 벤치마크별 표 참고
 

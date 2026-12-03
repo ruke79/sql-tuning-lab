@@ -5,6 +5,11 @@ pluginManagement {
     }
 }
 
+plugins {
+    // 툴체인 JDK(21/25) 자동 다운로드
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
 rootProject.name = 'sql-tuning-lab'
 
 include 'common'

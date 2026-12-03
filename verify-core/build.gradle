@@ -7,6 +7,6 @@ plugins {
 
 dependencies {
     api 'org.springframework.boot:spring-boot-starter'
-    compileOnly 'org.springframework.boot:spring-boot-starter-web'
+    compileOnly 'org.springframework.boot:spring-boot-starter-webmvc'
     annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
 }
