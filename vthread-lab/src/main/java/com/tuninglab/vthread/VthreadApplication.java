@@ -112,7 +112,8 @@ public class VthreadApplication implements CommandLineRunner {
 
         try (HikariDataSource ds = new HikariDataSource(cfg);
              Connection probe = DriverManager.getConnection(url, user, password);
-             PinnedEvents pinned = jfr ? new PinnedEvents(jfrFile(out, runId, threads, mode, tasks, rep)) : null) {
+             PinnedEvents pinned = jfr ? new PinnedEvents(jfrFile(out, runId, probe.getMetaData().getDriverVersion(),
+                     threads, mode, tasks, rep)) : null) {
 
             String pgjdbc = probe.getMetaData().getDriverVersion();
             log.info("JDK {} · pgjdbc {} · {} × {} · tasks={} · carriers={} · pool={} · sleep={}ms · jfr={}",
@@ -131,13 +132,16 @@ public class VthreadApplication implements CommandLineRunner {
 
             // 워밍업 — 이 구간의 기록은 버린다
             Thread.sleep(warmup * 1000L);
-            ctl.startMeasuring();
-            Instant from = Instant.now();
+            // JFR 은 측정 창보다 먼저 켜고 나중에 끈다(창을 감싼다). ops 를 세는 구간과 처리량의 분모(t0 ~ t1)는
+            // startMeasuring ~ stopMeasuring 으로 정확히 같게 둔다 — JFR start/stop·덤프 시간이 끼지 않게.
             if (pinned != null) pinned.start();
+            Instant from = Instant.now();
+            ctl.startMeasuring();
             long t0 = System.nanoTime();
 
             // 측정 중 샘플링: 풀 대기자 수, DB 가 실제로 본 active 세션 수.
             // 샘플러는 플랫폼 스레드라 캐리어가 전부 pin 돼도 굶지 않는다.
+            long elapsedNanos;
             AtomicInteger maxAwaiting = new AtomicInteger();
             AtomicInteger maxDbActive = new AtomicInteger();
             var sampler = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -148,6 +152,7 @@ public class VthreadApplication implements CommandLineRunner {
             try (PreparedStatement ps = probe.prepareStatement(
                     "SELECT count(*) FROM pg_stat_activity WHERE application_name = ? AND state = 'active'")) {
                 ps.setString(1, appName);
+                ps.setQueryTimeout(2); // 샘플 하나가 측정 종료를 붙잡지 않게
                 sampler.scheduleAtFixedRate(() -> {
                     maxAwaiting.accumulateAndGet(ds.getHikariPoolMXBean().getThreadsAwaitingConnection(), Math::max);
                     try (ResultSet rs = ps.executeQuery()) {
@@ -160,25 +165,38 @@ public class VthreadApplication implements CommandLineRunner {
 
                 Thread.sleep(seconds * 1000L);
                 ctl.stopMeasuring();
+                elapsedNanos = System.nanoTime() - t0;
                 if (pinned != null) pinned.stopAndCount();
                 sampler.shutdown();
-                sampler.awaitTermination(5, TimeUnit.SECONDS);
+                if (!sampler.awaitTermination(5, TimeUnit.SECONDS)) {
+                    // ps 를 닫기 전에 샘플러가 확실히 손을 떼게 한다
+                    sampler.shutdownNow();
+                    sampler.awaitTermination(5, TimeUnit.SECONDS);
+                }
             }
-            long elapsedNanos = System.nanoTime() - t0;
 
             ctl.stop();
             exec.shutdown();
-            if (!exec.awaitTermination(connTimeoutMs + 30_000L, TimeUnit.MILLISECONDS)) {
-                log.warn("워커가 제때 끝나지 않아 interrupt 한다 — 아래 합산은 부정확할 수 있다");
+            boolean terminated = exec.awaitTermination(connTimeoutMs + 30_000L, TimeUnit.MILLISECONDS);
+            if (!terminated) {
+                log.warn("워커가 제때 끝나지 않아 interrupt 한다");
                 exec.shutdownNow();
-                exec.awaitTermination(10, TimeUnit.SECONDS);
+                terminated = exec.awaitTermination(10, TimeUnit.SECONDS);
             }
 
+            // 워커가 다 끝난 뒤에만 합산한다(awaitTermination 성공 = happens-before). 아직 도는 워커의
+            // Histogram 을 읽으면 값이 찢어지거나 예외가 난다 → 그때는 지연·처리량 칸을 -1 로 남기고 표시한다.
             Histogram h = new Histogram(3);
             int starved = 0;
-            for (Worker w : workers) {
-                h.add(w.histogram());
-                if (w.measuredOps() == 0) starved++;
+            if (terminated) {
+                for (Worker w : workers) {
+                    h.add(w.histogram());
+                    if (w.measuredOps() == 0) starved++;
+                }
+            } else {
+                starved = -1;
+                ctl.lastError = "INCOMPLETE: 워커가 종료되지 않아 지연·처리량을 집계하지 않음";
+                log.error("워커가 끝내 종료되지 않았다 — 이 행의 ops/지연/기아는 -1 (미집계)");
             }
 
             long pinnedCount = -1;
@@ -190,8 +208,8 @@ public class VthreadApplication implements CommandLineRunner {
                 pinnedTop = pinned.topSites();
             }
 
-            long ops = h.getTotalCount();
-            double opsPerSec = ops / (elapsedNanos / 1e9);
+            long ops = terminated ? h.getTotalCount() : -1;
+            double opsPerSec = terminated ? ops / (elapsedNanos / 1e9) : -1;
             List<Object> row = List.of(
                     runId, rep, from, jdk, pgjdbc, threads, mode.label(), tasks, carriers,
                     pool, sleepMs, seconds, ops, fmt(opsPerSec),
@@ -212,10 +230,11 @@ public class VthreadApplication implements CommandLineRunner {
         }
     }
 
-    private static Path jfrFile(Path out, String runId, String threads, Mode mode, int tasks, int rep) {
+    /** 드라이버 버전까지 넣는다 — H4 는 같은 설정에서 드라이버만 바꿔 돌리므로 빠지면 파일이 서로 덮인다. */
+    private static Path jfrFile(Path out, String runId, String pgjdbc, String threads, Mode mode, int tasks, int rep) {
         Path dir = out.toAbsolutePath().getParent().resolve("jfr");
-        return dir.resolve(String.format("%s-jdk%d-%s-%s-%d-r%d.jfr",
-                runId, Runtime.version().feature(), threads, mode.label(), tasks, rep));
+        return dir.resolve(String.format("%s-jdk%d-pgjdbc%s-%s-%s-%d-r%d.jfr",
+                runId, Runtime.version().feature(), pgjdbc, threads, mode.label(), tasks, rep));
     }
 
     private static String ms(long nanos) {

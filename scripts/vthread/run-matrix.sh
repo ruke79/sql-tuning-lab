@@ -71,18 +71,31 @@ for rep in $(seq 1 "$REPS"); do
       for mode in $MODES; do
         for t in $TASKS; do
           echo "── rep=$rep jdk=$j $th $mode tasks=$t"
-          # 칸 하나가 멈춰도(기아·교착) 매트릭스 전체가 서지 않게 상한을 둔다 → 그 칸은 CSV 에 행이 없다
-          timeout --signal=KILL "$(( DURATION + WARMUP + CONN_TIMEOUT_MS / 1000 + 60 ))s" \
-          "${JAVA_HOMES[$j]}/bin/java" \
-            -Djdk.virtualThreadScheduler.parallelism="$CARRIERS" \
-            -Xms1g -Xmx1g \
-            -jar "$JAR" run \
-              --threads="$th" --mode="$mode" --tasks="$t" \
-              --seconds="$DURATION" --warmup="$WARMUP" --sleep-ms="$SLEEP_MS" \
-              --pool="$POOL" --conn-timeout-ms="$CONN_TIMEOUT_MS" \
-              --jfr="$jfr_flag" --rep="$rep" --run-id="$RUN_ID" --out="$OUT" \
-            2>&1 | grep -E "JDK |ops/s=|마지막 오류|WARN|ERROR" || true
-          [[ ${PIPESTATUS[0]} -eq 137 ]] && echo "!! 시간 초과로 강제 종료 (rep=$rep jdk=$j $th $mode tasks=$t)" | tee -a "${OUT%.csv}.timeouts.log"
+          # 칸 하나가 멈춰도(기아·교착) 매트릭스 전체가 서지 않게 상한을 둔다 → 그 칸은 CSV 에 행이 없다.
+          # 상한 = 앱 자신의 최악 예산(워밍업 + 측정 + 샘플러 5s + 종료 대기 connTimeout+30s + 10s)
+          #        + JVM·Spring·Hikari 기동과 JFR 덤프/파싱 여유 90s
+          limit=$(( WARMUP + DURATION + 5 + CONN_TIMEOUT_MS / 1000 + 30 + 10 + 90 ))
+          # 종료 코드는 `|| true` 전에 잡는다 — 뒤에서 읽으면 PIPESTATUS 가 `true` 의 (0) 으로 바뀐다.
+          # { ...; } || true 안에서는 set -e 가 꺼지므로 grep 이 아무것도 못 찾아도 스크립트가 서지 않는다.
+          st=0
+          {
+            timeout --signal=KILL "${limit}s" \
+            "${JAVA_HOMES[$j]}/bin/java" \
+              -Djdk.virtualThreadScheduler.parallelism="$CARRIERS" \
+              -Xms1g -Xmx1g \
+              -jar "$JAR" run \
+                --threads="$th" --mode="$mode" --tasks="$t" \
+                --seconds="$DURATION" --warmup="$WARMUP" --sleep-ms="$SLEEP_MS" \
+                --pool="$POOL" --conn-timeout-ms="$CONN_TIMEOUT_MS" \
+                --jfr="$jfr_flag" --rep="$rep" --run-id="$RUN_ID" --out="$OUT" \
+              2>&1 | grep -E "JDK |ops/s=|마지막 오류|WARN|ERROR"
+            st=${PIPESTATUS[0]}
+          } || true
+          if [[ $st -eq 137 ]]; then
+            echo "!! ${limit}s 시간 초과로 강제 종료 (rep=$rep jdk=$j $th $mode tasks=$t)" | tee -a "${OUT%.csv}.timeouts.log"
+          elif [[ $st -ne 0 ]]; then
+            echo "!! java 종료 코드 $st (rep=$rep jdk=$j $th $mode tasks=$t)" | tee -a "${OUT%.csv}.timeouts.log"
+          fi
         done
       done
     done
