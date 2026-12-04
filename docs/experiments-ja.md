@@ -325,8 +325,6 @@ gh-ost の cutover を当初「6〜12ms」と記録していましたが、背�
 書き直し、1,000万行で測り直した結果が上の値です（**約100〜200倍の差**）。
 この測定バグは PostgreSQL 側の結果にも影響していたため、関連する記述もあわせて訂正しました。
 
-→ 訂正の経緯は [コミット 5e33b1e](https://github.com/ruke79/sql-tuning-lab/commit/5e33b1e) に残しています。
-
 ### PostgreSQL の cutover が常に約1,034ms だった真因
 
 バッチサイズを変えても cutover が常に約 1,034 ms に張り付いていました。
