@@ -11,6 +11,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Q99 — 1:N 컬렉션에 fetch join 을 걸고 페이징하면 어떻게 자르는가. <b>답이 Hibernate 버전에 따라 다르다.</b>
@@ -67,7 +69,9 @@ public class FetchJoinPagingCase extends VerificationCase {
         seed.ensureSeeded();
 
         String hibernateVersion = Version.getVersionString();
-        int major = Integer.parseInt(hibernateVersion.split("\\.")[0]);
+        // 매니페스트가 없는 클래스패스(셰이딩/IDE)에서는 "[WORKING]" 같은 자리표시자가 온다 → -1
+        Matcher m = Pattern.compile("^(\\d+)\\.").matcher(hibernateVersion);
+        int major = m.find() ? Integer.parseInt(m.group(1)) : -1;
 
         List<Author> page = new ArrayList<>();
         List<String> fetchJoinSql = capture(() -> {
@@ -110,7 +114,10 @@ public class FetchJoinPagingCase extends VerificationCase {
         evidence.fact("일반 조회 + setMaxResults SQL", first(plainSql));
 
         evidence.expect("일반 조회는 DB 에서 limit 으로 자른다", plainHasLimit);
-        if (major <= 6) {
+        if (major < 0) {
+            // 버전을 모르면 어느 기대값을 쓸지 정할 수 없다 — 크래시(ERROR) 대신 판정 불가로 남긴다
+            evidence.expectFlaky("Hibernate 메이저 버전을 판별할 수 있다 (" + hibernateVersion + ")", false);
+        } else if (major <= 6) {
             evidence.expect("[Hibernate ≤6] 컬렉션 fetch join 은 SQL 에 limit 이 붙지 않는다(메모리 페이징)", !fetchJoinHasLimit);
             evidence.note("Hibernate 6 은 이 상황에서 HHH90003004 경고를 남기고 전건을 메모리로 올린다. 경고를 무시하면 운영에서 OOM 이 된다.");
         } else {
