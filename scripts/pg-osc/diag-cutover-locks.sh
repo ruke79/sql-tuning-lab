@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# §X-3 진단용 — cutover(RENAME) 가 실제로 **무엇을 기다리는지** pg_locks/
-# pg_stat_activity 를 0.1초마다 찍어서 직접 본다.
+# §X-3 診断用 — cutover(RENAME) が実際に**何を待っているのか**を pg_locks/
+# pg_stat_activity を 0.1 秒ごとに出して直接見る。
 #
-# 왜 필요한가. 부하 0 일 땐 31ms, 연결 1~4 개 중 아무거나 있으면 ~1,032ms로
-# 고정되는 이진법적 패턴이 실측으로 나왔다(§9 후속3/4) — 추측으로는 더 못
-# 좁힌다. cutover 가 도는 그 찰나에 누가 무슨 락을 들고 있고 누굴 기다리는지
-# 직접 봐야 한다.
+# なぜ必要か。負荷 0 のときは 31ms、接続が 1〜4 本のどれか 1 本でもあると ~1,032ms に
+# 固定される二値的なパターンが実測で出た(§9 後続3/4) — 推測ではこれ以上
+# 絞り込めない。cutover が走るその一瞬に、誰がどのロックを持っていて誰を待っているかを
+# 直接見る必要がある。
 #
-# 사용법: 토폴로지가 이미 떠 있고 LOADERS 는 기본값(4) 수준의 배경 부하가
-# 걸릴 수 있는 상태라고 가정한다.
+# 使い方: トポロジーが既に起動していて、LOADERS がデフォルト値(4)程度の背景負荷を
+# 掛けられる状態だと仮定する。
 #   ./diag-cutover-locks.sh
 set -uo pipefail
 cd "$(dirname "$0")"
@@ -20,16 +20,16 @@ PSQL_P() { PGPASSWORD="$PGPASS" psql -h "$PRIMARY_HOST" -p "$PRIMARY_PORT" -U po
 LOGDIR="${LOGDIR:-/tmp/pg-osc-scratch/probe}"; mkdir -p "$LOGDIR"
 LOCKLOG="$LOGDIR/cutover-locks.log"
 
-echo "── 원복 + 섀도 컬럼 + 백필 (아직 부하 없음) ──"
+echo "── 元に戻す + シャドーカラム + バックフィル (まだ負荷なし) ──"
 PSQL_P -c "ALTER TABLE orders ALTER COLUMN cust_id TYPE INT;" >/dev/null 2>&1
 PSQL_P -c "ALTER TABLE orders DROP COLUMN IF EXISTS cust_id_new, DROP COLUMN IF EXISTS cust_id_old;" >/dev/null 2>&1
 PSQL_P -c "DROP TRIGGER IF EXISTS cust_id_sync ON orders;" >/dev/null 2>&1
 PSQL_P -c "DROP FUNCTION IF EXISTS cust_id_sync_fn();" >/dev/null 2>&1
 PSQL_P -c "ALTER TABLE orders ADD COLUMN cust_id_new BIGINT;" >/dev/null
 PSQL_P -c "UPDATE orders SET cust_id_new = cust_id;" >/dev/null
-echo "완료."
+echo "完了。"
 
-echo "── 배경 부하(연결 1개, 끊김 없이) 시작 ──"
+echo "── 背景負荷(接続 1 本、途切れなし) 開始 ──"
 setsid bash -c '
   while true; do
     id=$(( (RANDOM * RANDOM) % '"$ROWS"' + 1 ))
@@ -40,7 +40,7 @@ LOAD_PID=$!
 trap 'kill -- "-$LOAD_PID" 2>/dev/null' EXIT
 sleep 2
 
-echo "── 0.1초마다 pg_locks/pg_stat_activity 샘플링 시작 ──"
+echo "── 0.1 秒ごとの pg_locks/pg_stat_activity サンプリング開始 ──"
 : > "$LOCKLOG"
 ( while true; do
     echo "=== $(date +%s%3N) ===" >> "$LOCKLOG"
@@ -54,7 +54,7 @@ echo "── 0.1초마다 pg_locks/pg_stat_activity 샘플링 시작 ──"
 SAMPLER_PID=$!
 
 sleep 0.5
-echo "── cutover 시작 ──"
+echo "── cutover 開始 ──"
 T0=$(date +%s%3N)
 PSQL_P -c "
   BEGIN;
@@ -70,6 +70,6 @@ kill -- "-$LOAD_PID" 2>/dev/null
 trap - EXIT
 
 echo
-echo "cutover 소요(부하 1개): $(( T1 - T0 ))ms"
-echo "락 샘플 로그: $LOCKLOG"
+echo "cutover 所要(負荷 1 本): $(( T1 - T0 ))ms"
+echo "ロックサンプルログ: $LOCKLOG"
 PSQL_P -c "ALTER TABLE orders DROP COLUMN IF EXISTS cust_id_old;" >/dev/null 2>&1

@@ -44,12 +44,12 @@ public class ConnectionPoolExhaustionCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "커넥션 풀이 고갈되면 애플리케이션은 어떻게 동작합니까?";
+        return "コネクションプールが枯渇すると、アプリケーションはどう動作しますか?";
     }
 
     @Override
     public String claim() {
-        return "대기하다가 connectionTimeout 이 지나면 SQLTransientConnectionException 으로 실패한다 — 무한 대기가 아니다";
+        return "待機して connectionTimeout を過ぎると SQLTransientConnectionException で失敗する — 無限待機ではない";
     }
 
     @Override
@@ -73,7 +73,7 @@ public class ConnectionPoolExhaustionCase extends VerificationCase {
             String outcome;
             String exceptionType = "-";
             try (Connection extra = pool.getConnection()) {
-                outcome = "획득 성공 (예상 밖) " + extra.isValid(1);
+                outcome = "取得成功 (想定外) " + extra.isValid(1);
             } catch (SQLTransientConnectionException e) {
                 outcome = "SQLTransientConnectionException";
                 exceptionType = e.getClass().getName();
@@ -89,29 +89,29 @@ public class ConnectionPoolExhaustionCase extends VerificationCase {
                 recovered = afterRelease.isValid(1);
             }
 
-            evidence.fact("풀 최대 크기", POOL_SIZE);
+            evidence.fact("プールの最大サイズ", POOL_SIZE);
             evidence.fact("connectionTimeout(ms)", CONNECTION_TIMEOUT_MILLIS);
-            evidence.fact("초과 요청 결과", outcome);
-            evidence.fact("예외 타입", exceptionType);
-            evidence.fact("실제 대기 시간(ms)", waitedMillis);
-            evidence.fact("커넥션 반납 후 재획득", recovered);
+            evidence.fact("超過リクエストの結果", outcome);
+            evidence.fact("例外の型", exceptionType);
+            evidence.fact("実際の待ち時間(ms)", waitedMillis);
+            evidence.fact("コネクション返却後の再取得", recovered);
 
-            evidence.expectEquals("풀이 고갈되면 타임아웃 예외로 실패한다",
+            evidence.expectEquals("プールが枯渇するとタイムアウト例外で失敗する",
                     "SQLTransientConnectionException", outcome);
-            evidence.expect("connectionTimeout 근처에서 실패한다 (무한 대기가 아니다)",
+            evidence.expect("connectionTimeout 付近で失敗する (無限待機ではない)",
                     waitedMillis >= CONNECTION_TIMEOUT_MILLIS - 100 && waitedMillis < CONNECTION_TIMEOUT_MILLIS + 2_000);
-            evidence.expect("커넥션을 반납하면 즉시 회복된다", recovered);
+            evidence.expect("コネクションを返却すればすぐ回復する", recovered);
 
-            evidence.note("풀 고갈의 실제 원인은 대부분 '풀이 작아서'가 아니라 '커넥션을 오래 붙잡아서'다 — "
-                    + "OSIV, 트랜잭션 안의 외부 API 호출, REQUIRES_NEW 중첩이 대표적이다.");
-            evidence.note("모니터링 지표: hikaricp_connections_pending, hikaricp_connections_acquire_seconds (Micrometer).");
-            evidence.note("커넥션 타임아웃은 스레드 풀 고갈로 번지고 결국 전체 장애가 된다 — 벌크헤드로 격리해야 하는 이유다.");
+            evidence.note("プール枯渇の実際の原因の大半は「プールが小さいから」ではなく「コネクションを長く握っているから」だ — "
+                    + "OSIV、トランザクション内の外部 API 呼び出し、REQUIRES_NEW のネストが代表例である。");
+            evidence.note("監視指標: hikaricp_connections_pending, hikaricp_connections_acquire_seconds (Micrometer).");
+            evidence.note("コネクションタイムアウトはスレッドプール枯渇に波及し、最終的に全体障害になる — バルクヘッドで隔離すべき理由である。");
         } finally {
             for (Connection connection : held) {
                 try {
                     connection.close();
                 } catch (SQLException ignored) {
-                    // 정리 단계
+                    // クリーンアップ段階
                 }
             }
         }

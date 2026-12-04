@@ -32,12 +32,12 @@ public class HashMapRaceCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "HashMap 을 여러 스레드에서 동시에 수정하면 어떤 일이 일어납니까?";
+        return "HashMap を複数スレッドから同時に更新すると何が起きますか？";
     }
 
     @Override
     public String claim() {
-        return "HashMap 은 스레드 안전하지 않아 갱신 손실/예외가 발생하고, ConcurrentHashMap 은 정확한 값을 보장한다";
+        return "HashMap はスレッドセーフではないので更新消失/例外が発生し、ConcurrentHashMap は正確な値を保証する";
     }
 
     @Override
@@ -61,20 +61,20 @@ public class HashMapRaceCase extends VerificationCase {
         Integer unsafeValue = unsafe.get(KEY);
         Integer safeValue = safe.get(KEY);
 
-        evidence.fact("기대 합계", expected);
-        evidence.fact("HashMap 결과", unsafeValue);
-        evidence.fact("HashMap 손실 건수", unsafeValue == null ? "n/a" : (expected - unsafeValue));
-        evidence.fact("HashMap 실행 중 예외 수", unsafeErrors.get());
-        evidence.fact("ConcurrentHashMap 결과", safeValue);
-        evidence.fact("ConcurrentHashMap 실행 중 예외 수", safeErrors.get());
+        evidence.fact("期待される合計", expected);
+        evidence.fact("HashMap の結果", unsafeValue);
+        evidence.fact("HashMap の消失件数", unsafeValue == null ? "n/a" : (expected - unsafeValue));
+        evidence.fact("HashMap 実行中の例外数", unsafeErrors.get());
+        evidence.fact("ConcurrentHashMap の結果", safeValue);
+        evidence.fact("ConcurrentHashMap 実行中の例外数", safeErrors.get());
 
-        evidence.expectEquals("ConcurrentHashMap.merge 는 원자적이라 정확하다", expected, safeValue);
-        evidence.expectEquals("ConcurrentHashMap 은 예외 없이 완주한다", 0, safeErrors.get());
-        evidence.expectFlaky("HashMap 은 갱신 손실 또는 예외가 발생한다",
+        evidence.expectEquals("ConcurrentHashMap.merge はアトミックなので正確だ", expected, safeValue);
+        evidence.expectEquals("ConcurrentHashMap は例外なく完走する", 0, safeErrors.get());
+        evidence.expectFlaky("HashMap では更新消失または例外が発生する",
                 unsafeValue == null || unsafeValue < expected || unsafeErrors.get() > 0);
 
-        evidence.note("JDK 7 의 무한 루프(resize 시 링크 역전)는 JDK 8 에서 사라졌지만, 갱신 손실과 자료구조 손상은 그대로 남아 있다.");
-        evidence.note("Collections.synchronizedMap 은 복합 연산(get 후 put)까지 원자화하지 못한다 — compute/merge 계열이 필요하다.");
+        evidence.note("JDK 7 の無限ループ(resize 時のリンク逆転)は JDK 8 で消えたが、更新消失とデータ構造の破損はそのまま残っている。");
+        evidence.note("Collections.synchronizedMap は複合操作(get してから put)まではアトミックにできない — compute/merge 系が必要だ。");
     }
 
     private void runConcurrently(Map<String, Integer> map, AtomicInteger errors) throws Exception {

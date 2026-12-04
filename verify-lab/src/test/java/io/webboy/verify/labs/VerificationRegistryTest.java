@@ -17,7 +17,7 @@ class VerificationRegistryTest {
     private VerificationRegistry registry;
 
     @Test
-    void 케이스_메타데이터가_모두_채워져_있다() {
+    void ケースのメタデータがすべて埋まっている() {
         List<VerificationCase> cases = registry.all();
         assertThat(cases).isNotEmpty();
         for (VerificationCase c : cases) {
@@ -29,16 +29,16 @@ class VerificationRegistryTest {
     }
 
     @Test
-    void 케이스가_통째로_사라지지_않았다() {
-        // 케이스별 실행으로 바꾸면서 '전건이 도는가'를 확인하던 자리가 없어졌다.
-        // 등록이 통째로 빠지면 테스트가 조용히 0건을 돌고 초록이 되므로 하한을 여기서 지킨다.
-        assertThat(registry.size()).as("등록된 케이스 수").isGreaterThanOrEqualTo(51);
+    void ケースが丸ごと消えていない() {
+        // ケースごとの実行に変えたことで「全件が回るか」を確認していた箇所がなくなった。
+        // 登録が丸ごと抜けるとテストが黙って 0 件を回して緑になるので、下限をここで守る。
+        assertThat(registry.size()).as("登録されたケース数").isGreaterThanOrEqualTo(51);
     }
 
     @Test
-    void 분류가_예상_범위_안에_있다() {
-        // sql-tuning-lab 에는 원본 11개 분류 중 다섯을 이식했다
-        // (spring 7 · jpa 7 · concurrency 5 · jvm 7 · db 25 = 51건)
+    void 分類が想定範囲内にある() {
+        // sql-tuning-lab には元の 11 分類のうち 5 つを移植した
+        // (spring 7 · jpa 7 · concurrency 5 · jvm 7 · db 25 = 51 件)
         assertThat(registry.categories())
                 .containsExactlyInAnyOrder("concurrency", "db", "jpa", "jvm", "spring");
     }

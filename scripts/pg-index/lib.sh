@@ -1,5 +1,5 @@
-# scripts/pg-index 공용 — 컨테이너 접속 헬퍼. pg-osc/lib.sh 와 같은 패턴,
-# 단일 컨테이너(복제 없음)다.
+# scripts/pg-index 共通 — コンテナ接続ヘルパー。pg-osc/lib.sh と同じパターンで、
+# 単一コンテナ(レプリケーションなし)である。
 set -uo pipefail
 
 PGPASS="${PGPASS:-postgres}"
@@ -16,6 +16,6 @@ wait_container_ready() {
     docker exec -u postgres "$c" psql -U postgres -d postgres -c "SELECT 1" >/dev/null 2>&1 && return 0
     sleep 1
   done
-  echo "  [중단] $c 가 로그엔 ready 인데 실제 접속이 4분 안에 안 된다." >&2
+  echo "  [中断] $c はログ上 ready なのに、4 分以内に実際の接続ができない。" >&2
   return 1
 }

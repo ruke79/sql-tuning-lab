@@ -13,14 +13,14 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-/** Q106·Q107 — UUID v4 를 PK 로 쓸 때의 대가와 UUIDv7 대안. */
+/** Q106·Q107 — UUID v4 を PK に使う代償と UUIDv7 という代替案。 */
 @Component
 public class IdStrategyCase extends VerificationCase {
 
     private static final int ROWS = 20_000;
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    /** RFC 9562 6.2절 단조 카운터 상태 — {@link #uuidV7()} 가 synchronized 로 보호한다. */
+    /** RFC 9562 6.2節の単調カウンタの状態 — {@link #uuidV7()} が synchronized で保護する。 */
     private static long lastMillis = -1;
     private static long counter = 0;
 
@@ -42,12 +42,12 @@ public class IdStrategyCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "UUID 를 RDB 의 PK 로 쓰면 어떤 단점이 있고, 대안은 무엇입니까?";
+        return "UUID を RDB の PK に使うとどんな欠点があり、代替案は何ですか？";
     }
 
     @Override
     public String claim() {
-        return "UUID v4 는 완전 랜덤이라 인덱스 삽입 위치를 예측할 수 없어 페이지 분할이 잦다. UUIDv7 은 앞부분이 타임스탬프라 시간순 정렬이 되므로 이 문제를 피한다";
+        return "UUID v4 は完全ランダムなのでインデックスの挿入位置を予測できず、ページ分割が頻発する。UUIDv7 は先頭部分がタイムスタンプなので時系列順に並び、この問題を避けられる";
     }
 
     @Override
@@ -62,7 +62,7 @@ public class IdStrategyCase extends VerificationCase {
         Insertion uuidV7Naive = insertBenchmark("id_uuid_v7_naive", i -> uuidV7Naive());
         Insertion uuidV7 = insertBenchmark("id_uuid_v7", i -> uuidV7());
 
-        // 20000개를 만드는 동안 타임스탬프가 몇 개나 바뀌는지 — v7 의 정렬성이 실제로 얼마나 확보되는지의 근거
+        // 20000個を生成する間にタイムスタンプが何回変わるか — v7 の整列性が実際にどこまで確保されるかの根拠
         Set<Long> millisBuckets = new HashSet<>();
         for (int i = 0; i < ROWS; i++) {
             millisBuckets.add(System.currentTimeMillis());
@@ -88,46 +88,46 @@ public class IdStrategyCase extends VerificationCase {
         double bloat = (double) uuidV4.indexBytes() / uuidV7.indexBytes();
         double naiveBloat = (double) uuidV7Naive.indexBytes() / uuidV7.indexBytes();
 
-        evidence.fact("삽입 행 수", ROWS);
-        evidence.fact("순차 ID 삽입 시간(ms)", sequential.millis());
-        evidence.fact("UUID v4 삽입 시간(ms)", uuidV4.millis());
-        evidence.fact("UUIDv7 삽입 시간(ms)", uuidV7.millis());
-        evidence.fact(ROWS + "개를 만드는 동안 바뀐 밀리초 수", millisBuckets.size());
-        evidence.fact("밀리초당 생성 개수", ROWS / Math.max(1, millisBuckets.size()));
-        evidence.fact("UUID v4 PK 인덱스 크기(bytes)", uuidV4.indexBytes());
-        evidence.fact("UUIDv7(타임스탬프만) PK 인덱스 크기(bytes)", uuidV7Naive.indexBytes());
-        evidence.fact("UUIDv7(단조 카운터) PK 인덱스 크기(bytes)", uuidV7.indexBytes());
-        evidence.fact("v4 ÷ v7(카운터) 인덱스 크기 배수", String.format("%.2f배", bloat));
-        evidence.fact("v7(타임스탬프만) ÷ v7(카운터) 배수", String.format("%.2f배", naiveBloat));
-        evidence.fact("UUIDv7 생성 순서 == 사전순 정렬", v7Sortable);
-        evidence.fact("UUID v4 생성 순서 == 사전순 정렬", v4Sortable);
-        evidence.fact("UUIDv7 샘플", generated.get(0));
+        evidence.fact("挿入行数", ROWS);
+        evidence.fact("連番 ID 挿入時間(ms)", sequential.millis());
+        evidence.fact("UUID v4 挿入時間(ms)", uuidV4.millis());
+        evidence.fact("UUIDv7 挿入時間(ms)", uuidV7.millis());
+        evidence.fact(ROWS + "個を生成する間に変わったミリ秒の数", millisBuckets.size());
+        evidence.fact("1ミリ秒あたりの生成個数", ROWS / Math.max(1, millisBuckets.size()));
+        evidence.fact("UUID v4 PK インデックスサイズ(bytes)", uuidV4.indexBytes());
+        evidence.fact("UUIDv7(タイムスタンプのみ) PK インデックスサイズ(bytes)", uuidV7Naive.indexBytes());
+        evidence.fact("UUIDv7(単調カウンタ) PK インデックスサイズ(bytes)", uuidV7.indexBytes());
+        evidence.fact("v4 ÷ v7(カウンタ) インデックスサイズ倍率", String.format("%.2f倍", bloat));
+        evidence.fact("v7(タイムスタンプのみ) ÷ v7(カウンタ) 倍率", String.format("%.2f倍", naiveBloat));
+        evidence.fact("UUIDv7 生成順 == 辞書順ソート", v7Sortable);
+        evidence.fact("UUID v4 生成順 == 辞書順ソート", v4Sortable);
+        evidence.fact("UUIDv7 サンプル", generated.get(0));
 
-        evidence.expect("UUIDv7 은 생성 순서대로 정렬된다", v7Sortable);
-        evidence.expect("UUID v4 는 생성 순서와 정렬 순서가 무관하다", !v4Sortable);
-        // 삽입 '시간'은 20000행 규모에서 캐시·WAL 잡음에 묻혀 순서가 뒤집힌다(실제로 INCONCLUSIVE 가 났다).
-        // 주장의 메커니즘은 속도가 아니라 페이지 분할이므로, 그 결과인 인덱스 팽창을 직접 잰다.
-        // 키 길이(둘 다 36자)와 행 수가 같으므로 차이는 삽입 위치의 무작위성에서만 온다.
-        evidence.expect("랜덤 UUID 는 페이지 분할 때문에 시간순 UUID 보다 인덱스가 크게 부푼다",
+        evidence.expect("UUIDv7 は生成順どおりに並ぶ", v7Sortable);
+        evidence.expect("UUID v4 は生成順とソート順が無関係である", !v4Sortable);
+        // 挿入「時間」は 20000行規模ではキャッシュ・WAL のノイズに埋もれて順序が逆転する(実際に INCONCLUSIVE になった)。
+        // 主張のメカニズムは速度ではなくページ分割なので、その結果であるインデックスの膨張を直接測る。
+        // キー長(どちらも36文字)と行数が同じなので、差は挿入位置のランダム性からのみ生じる。
+        evidence.expect("ランダム UUID はページ分割のせいで時系列 UUID よりインデックスが大きく膨らむ",
                 bloat > 1.1);
-        // 이쪽 배수는 '20000개가 몇 개의 밀리초에 몰렸나'에 좌우되어 실행마다 1.1~1.4 사이에서 움직이고,
-        // 장비가 바쁘면 그 아래로도 내려간다. 이건 원고의 주장이 아니라 이 랩이 덤으로 찾은 관찰이므로,
-        // 못 봤을 때 REFUTED(원고가 틀렸다)가 아니라 INCONCLUSIVE(이번엔 못 봤다)로 남는 것이 맞다.
-        evidence.expectFlaky("타임스탬프만 쓴 UUIDv7 은 밀리초 안이 랜덤이라 카운터판보다 인덱스가 부푼다",
+        // こちらの倍率は「20000個が何個のミリ秒に集中したか」に左右され、実行ごとに 1.1~1.4 の間で動き、
+        // マシンが忙しければそれ以下にも下がる。これは原稿の主張ではなくこのラボがおまけで見つけた観察なので、
+        // 見えなかったときは REFUTED(原稿が誤り)ではなく INCONCLUSIVE(今回は見えなかった)として残すのが正しい。
+        evidence.expectFlaky("タイムスタンプのみの UUIDv7 はミリ秒内がランダムなのでカウンタ版よりインデックスが膨らむ",
                 naiveBloat > 1.05);
 
-        evidence.note("삽입 시간으로는 이 차이를 안정적으로 못 잡는다 — 위 시간 관측값은 실행마다 순서가 뒤집힌다. 데이터가 메모리에 다 들어가는 규모에서는 페이지 분할 비용이 WAL·체크포인트 잡음에 묻히기 때문이다. 그래서 '느려진다'가 아니라 '인덱스가 부푼다'를 판정 근거로 삼았다. 실무에서도 UUID PK 의 첫 증상은 지연이 아니라 인덱스 용량과 캐시 적중률 저하로 나타난다.");
-        evidence.note("이 랩이 실측하다 찾은 함정: 'UUIDv7 = 앞부분이 타임스탬프 = 시간순 정렬' 이라는 설명만으로는 부족하다. 위 관측값처럼 " + ROWS + "개를 " + millisBuckets.size() + "개의 밀리초 안에 만들어 버리면 같은 타임스탬프를 가진 수천 개가 서로 랜덤이라, v7 인데도 v4 에 가깝게 인덱스가 부푼다. 그래서 RFC 9562 는 밀리초 안에서 증가하는 단조 카운터(6.2절)를 함께 규정한다 — 라이브러리를 고를 때 '카운터를 구현했는가'를 봐야 한다.");
-        evidence.note("정직한 고지: PostgreSQL 은 힙 테이블 + 별도 B-tree 인덱스 구조라, PK 순서가 곧 물리적 저장 순서인 "
-                + "InnoDB 의 클러스터 인덱스와 다르다. 여기서 재는 것은 'PK 인덱스에 랜덤 삽입할 때의 비용'이고, "
-                + "InnoDB 특유의 페이지 분할 비용은 MySQL 에서 따로 재야 한다.");
-        evidence.note("실무 절충안은 '내부 PK 는 BIGINT 자동 채번, 외부 공개 ID 는 별도 UUID 컬럼'의 2계층 구성이다.");
-        evidence.note("연번 ID 를 외부에 노출하면 총 사용자 수·주문량이 추측된다는 정보 유출 측면도 함께 고려한다.");
+        evidence.note("挿入時間ではこの差を安定して捉えられない — 上の時間の観測値は実行ごとに順序が逆転する。データがすべてメモリに収まる規模では、ページ分割のコストが WAL・チェックポイントのノイズに埋もれるためだ。そこで「遅くなる」ではなく「インデックスが膨らむ」を判定根拠にした。実務でも UUID PK の最初の症状は遅延ではなく、インデックス容量の増加とキャッシュヒット率の低下として現れる。");
+        evidence.note("このラボが実測中に見つけた落とし穴: 'UUIDv7 = 先頭がタイムスタンプ = 時系列順' という説明だけでは不十分だ。上の観測値のように " + ROWS + "個を " + millisBuckets.size() + "個のミリ秒の中で生成してしまうと、同じタイムスタンプを持つ数千個が互いにランダムになり、v7 なのに v4 に近いほどインデックスが膨らむ。だから RFC 9562 はミリ秒内で増加する単調カウンタ(6.2節)も併せて規定している — ライブラリを選ぶときは「カウンタを実装しているか」を確認すべきだ。");
+        evidence.note("正直な注記: PostgreSQL はヒープテーブル + 別個の B-tree インデックスという構造なので、PK の順序がそのまま物理的な格納順になる "
+                + "InnoDB のクラスタインデックスとは異なる。ここで測っているのは「PK インデックスにランダム挿入するときのコスト」であり、"
+                + "InnoDB 特有のページ分割コストは MySQL で別途測る必要がある。");
+        evidence.note("実務での折衷案は「内部 PK は BIGINT の自動採番、外部公開 ID は別の UUID カラム」という2層構成だ。");
+        evidence.note("連番 ID を外部に公開すると総ユーザー数・注文量が推測されるという情報漏えいの側面も併せて考慮する。");
     }
 
     /**
-     * @param millis     삽입에 걸린 시간
-     * @param indexBytes 삽입이 끝난 뒤 PK 인덱스가 차지한 바이트 수 — 페이지 분할의 흔적이 여기 남는다
+     * @param millis     挿入にかかった時間
+     * @param indexBytes 挿入完了後に PK インデックスが占めたバイト数 — ページ分割の痕跡がここに残る
      */
     private record Insertion(long millis, long indexBytes) {}
 
@@ -152,10 +152,10 @@ public class IdStrategyCase extends VerificationCase {
     }
 
     /**
-     * 타임스탬프만 쓰는 순진한 UUIDv7: 상위 48비트 = 유닉스 밀리초, 나머지는 전부 랜덤.
+     * タイムスタンプだけを使う素朴な UUIDv7: 上位48ビット = Unix ミリ秒、残りはすべてランダム。
      *
-     * <p>초당 수천 개를 만들면 같은 밀리초를 공유하는 값이 수천 개가 되고, 그 안에서는 서로 랜덤이라
-     * 정렬성이 사실상 사라진다. 비교 대상으로만 남겨 둔다.
+     * <p>1秒に数千個を生成すると同じミリ秒を共有する値が数千個になり、その中では互いにランダムなので
+     * 整列性は事実上失われる。比較対象としてだけ残しておく。
      */
     static String uuidV7Naive() {
         byte[] value = new byte[16];
@@ -170,10 +170,10 @@ public class IdStrategyCase extends VerificationCase {
     }
 
     /**
-     * RFC 9562 6.2절의 단조 카운터를 넣은 UUIDv7.
+     * RFC 9562 6.2節の単調カウンタを入れた UUIDv7。
      *
-     * <p>같은 밀리초 안에서는 28비트 카운터가 증가하므로 사전순 = 생성순이 유지된다.
-     * 밀리초가 바뀌면 카운터를 0 으로 되돌린다 — 타임스탬프가 이미 커졌기 때문에 순서는 깨지지 않는다.
+     * <p>同じミリ秒内では28ビットのカウンタが増加するので、辞書順 = 生成順が保たれる。
+     * ミリ秒が変わるとカウンタを 0 に戻す — タイムスタンプがすでに大きくなっているので順序は崩れない。
      */
     static synchronized String uuidV7() {
         long millis = System.currentTimeMillis();
@@ -183,18 +183,18 @@ public class IdStrategyCase extends VerificationCase {
             lastMillis = millis;
             counter = 0;
         }
-        long c = counter & 0x0FFF_FFFFL;   // 28비트
+        long c = counter & 0x0FFF_FFFFL;   // 28ビット
 
         byte[] value = new byte[16];
         writeTimestamp(value, millis);
         byte[] random = new byte[6];
         RANDOM.nextBytes(random);
 
-        value[6] = (byte) (0x70 | ((c >>> 24) & 0x0F));            // version 7 + 카운터 c27..c24
+        value[6] = (byte) (0x70 | ((c >>> 24) & 0x0F));            // version 7 + カウンタ c27..c24
         value[7] = (byte) ((c >>> 16) & 0xFF);                     // c23..c16
         value[8] = (byte) (0x80 | ((c >>> 10) & 0x3F));            // variant 10 + c15..c10
         value[9] = (byte) ((c >>> 2) & 0xFF);                      // c9..c2
-        value[10] = (byte) (((c & 0x03) << 6) | (random[0] & 0x3F)); // c1..c0 + 랜덤
+        value[10] = (byte) (((c & 0x03) << 6) | (random[0] & 0x3F)); // c1..c0 + ランダム
         System.arraycopy(random, 1, value, 11, 5);
         return format(value);
     }

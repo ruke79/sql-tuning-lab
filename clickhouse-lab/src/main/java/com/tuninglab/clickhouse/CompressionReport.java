@@ -7,7 +7,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.util.List;
 import java.util.Map;
 
-/** LZ4 vs ZSTD 압축률/스캔 성능 비교 리포트. */
+/** LZ4 vs ZSTD 圧縮率/スキャン性能の比較レポート。 */
 public class CompressionReport {
 
     private static final Logger log = LoggerFactory.getLogger(CompressionReport.class);
@@ -46,7 +46,7 @@ public class CompressionReport {
                 """);
         columns.forEach(r -> log.info("{}", r));
 
-        log.info("---- Full scan timing (cold cache는 SYSTEM DROP UNCOMPRESSED CACHE 후) ----");
+        log.info("---- Full scan timing (cold cache は SYSTEM DROP UNCOMPRESSED CACHE 後) ----");
         for (String t : List.of("github_events_lz4", "github_events_zstd")) {
             try {
                 long start = System.nanoTime();

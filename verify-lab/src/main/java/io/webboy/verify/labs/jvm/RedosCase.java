@@ -8,27 +8,27 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
-/** Q67 — CPU 100% 의 단골 원인인 정규식 파국적 백트래킹. */
+/** Q67 — CPU 100% の常連原因である正規表現の破滅的バックトラッキング。 */
 @Component
 public class RedosCase extends VerificationCase {
 
     /**
-     * 폭발하는 패턴. 반복되는 그룹의 <b>몸통이 비결정적</b>({@code .*a} — 어디까지 먹을지 정해지지 않음)이라
-     * 바깥 {@code {12}} 가 그 분할을 전부 시도한다.
+     * 爆発するパターン。繰り返されるグループの<b>本体が非決定的</b>({@code .*a} — どこまで消費するか決まらない)なので、
+     * 外側の {@code {12}} がその分割をすべて試す。
      */
     private static final Pattern VULNERABLE = Pattern.compile("(.*a){12}b");
 
-    /** 같은 패턴을 원자적 그룹으로 감싼 것. 그룹 안으로 되돌아가지 않으므로 폭발이 사라진다. */
+    /** 同じパターンをアトミックグループで包んだもの。グループの中へ戻らないので爆発が消える。 */
     private static final Pattern ATOMIC_FIX = Pattern.compile("(?>.*a){12}b");
 
     /**
-     * 교과서에 늘 나오는 예제. 이 랩이 원래 쓰던 패턴인데 <b>Java 17 에서는 폭발하지 않는다</b>
-     * — 반복 몸통이 단일 문자 클래스라 결정적이어서 엔진이 되돌아갈 필요가 없다.
-     * 관측값으로만 남기고 판정에는 쓰지 않는다(§ 아래 메모).
+     * 教科書に必ず出てくる例。このラボが元々使っていたパターンだが <b>Java 17 では爆発しない</b>
+     * — 繰り返しの本体が単一の文字クラスで決定的なので、エンジンが戻る必要がない。
+     * 観測値としてだけ残し、判定には使わない(§ 下のメモ)。
      */
     private static final Pattern TEXTBOOK = Pattern.compile("^(a+)+$");
 
-    // (.*a){12}b 기준 실측: n=16 이 약 1.4ms, n=22 가 약 63ms — 40배 이상 벌어진다.
+    // (.*a){12}b 基準の実測: n=16 で約 1.4ms、n=22 で約 63ms — 40 倍以上開く。
     private static final int SHORT_LENGTH = 16;
     private static final int LONG_LENGTH = 22;
 
@@ -44,12 +44,12 @@ public class RedosCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "CPU 사용률이 100%로 붙어 있을 때 어떤 원인을 의심합니까?";
+        return "CPU 使用率が 100% に張り付いているとき、どんな原因を疑いますか?";
     }
 
     @Override
     public String claim() {
-        return "중첩 수량자를 가진 정규식은 입력 길이에 대해 지수적으로 시간이 늘어난다 — 한 스레드가 CPU 한 코어를 붙잡고 돌아오지 않는다";
+        return "ネストした量指定子を持つ正規表現は、入力長に対して指数的に時間が伸びる — 1 スレッドが CPU 1 コアを掴んだまま戻ってこない";
     }
 
     @Override
@@ -59,7 +59,7 @@ public class RedosCase extends VerificationCase {
 
     @Override
     protected void verify(Evidence evidence) throws Exception {
-        // JIT 워밍업. 이걸 빼면 첫 측정이 인터프리터로 돌아 배수가 뭉개진다.
+        // JIT ウォームアップ。これを外すと最初の測定がインタプリタで走り、倍率がぼやける。
         for (int i = 0; i < 5; i++) {
             measure(VULNERABLE, input(SHORT_LENGTH));
         }
@@ -72,34 +72,34 @@ public class RedosCase extends VerificationCase {
         int grew = LONG_LENGTH - SHORT_LENGTH;
         double ratio = shortMicros <= 0 ? Double.NaN : (double) longMicros / shortMicros;
 
-        evidence.fact("취약 패턴", VULNERABLE.pattern());
-        evidence.fact("같은 패턴 + 원자적 그룹", ATOMIC_FIX.pattern());
-        evidence.fact("입력 길이 " + SHORT_LENGTH + " 매칭 시간(us)", shortMicros);
-        evidence.fact("입력 길이 " + LONG_LENGTH + " 매칭 시간(us)", longMicros);
-        evidence.fact("길이 " + grew + " 증가에 따른 배수", String.format("%.1f", ratio));
-        evidence.fact("원자적 그룹으로 고친 뒤 같은 입력(us)", atomicMicros);
-        evidence.fact("교과서 예제 " + TEXTBOOK.pattern() + " 의 같은 길이 매칭 시간(us)", textbookMicros);
+        evidence.fact("脆弱なパターン", VULNERABLE.pattern());
+        evidence.fact("同じパターン + アトミックグループ", ATOMIC_FIX.pattern());
+        evidence.fact("入力長 " + SHORT_LENGTH + " のマッチ時間(us)", shortMicros);
+        evidence.fact("入力長 " + LONG_LENGTH + " のマッチ時間(us)", longMicros);
+        evidence.fact("長さ " + grew + " 増加による倍率", String.format("%.1f", ratio));
+        evidence.fact("アトミックグループで直した後の同じ入力(us)", atomicMicros);
+        evidence.fact("教科書の例 " + TEXTBOOK.pattern() + " の同じ長さでのマッチ時間(us)", textbookMicros);
 
-        evidence.expect("취약 패턴은 입력 " + grew + "자 증가에 시간이 배 이상 늘어난다",
+        evidence.expect("脆弱なパターンは入力が " + grew + " 文字増えるだけで時間が何倍にも伸びる",
                 longMicros > shortMicros * 3);
-        evidence.expect("원자적 그룹으로 백트래킹을 막으면 같은 입력이 즉시 끝난다",
+        evidence.expect("アトミックグループでバックトラッキングを防ぐと、同じ入力が即座に終わる",
                 atomicMicros * 10 < longMicros);
 
-        evidence.note("폭발 조건은 '중첩 수량자'라는 모양이 아니라 '반복되는 그룹의 몸통이 비결정적인가'다. (.*a){12} 는 .* 가 어디까지 먹을지 정해지지 않아 바깥 반복이 그 분할을 전부 시도한다 — 그래서 입력이 조금만 길어져도 시간이 배로 뛴다.");
-        evidence.note("반대로 교과서 예제 ^(a+)+$ 는 Java 17 에서 폭발하지 않는다(위 관측값). 반복 몸통이 단일 문자 클래스라 결정적이어서 엔진이 되돌아갈 필요가 없기 때문이다. 이 랩도 처음에는 이 패턴을 썼다가 시간이 전혀 늘지 않아 원인을 찾았다 — '중첩 수량자를 쓰면 무조건 터진다'고 외운 답변은 실물 앞에서 재현되지 않을 수 있다.");
-        evidence.note("실무 방어책: 입력 길이 상한, 원자적 그룹(?>...)·소유 수량자(*+), 사용자 입력으로 정규식을 만들지 않기, 별도 스레드 + 타임아웃, 또는 RE2 계열(선형 시간) 엔진 사용.");
-        evidence.note("조사 순서는 top -H 로 스레드 특정 → 스레드 ID 를 16진수로 변환 → jstack 덤프에서 같은 위치가 반복되는지 확인이다.");
+        evidence.note("爆発の条件は「ネストした量指定子」という形ではなく「繰り返されるグループの本体が非決定的か」だ。(.*a){12} は .* がどこまで消費するか決まらないので、外側の繰り返しがその分割をすべて試す — だから入力が少し長くなるだけで時間が倍々に跳ね上がる。");
+        evidence.note("逆に教科書の例 ^(a+)+$ は Java 17 では爆発しない(上の観測値)。繰り返しの本体が単一の文字クラスで決定的なので、エンジンが戻る必要がないからだ。このラボも最初はこのパターンを使っていたが、時間がまったく伸びなかったので原因を調べた — 「ネストした量指定子を使えば必ず爆発する」と覚えた回答は、実物の前では再現しないことがある。");
+        evidence.note("実務の防御策: 入力長の上限、アトミックグループ(?>...)・強欲な量指定子(*+)、ユーザー入力から正規表現を作らない、別スレッド + タイムアウト、または RE2 系(線形時間)エンジンの使用。");
+        evidence.note("調査手順は top -H でスレッドを特定 → スレッド ID を 16 進数に変換 → jstack ダンプで同じ位置が繰り返し現れるかを確認、だ。");
     }
 
-    /** 'b' 가 없으므로 절대 매칭되지 않는다 — 엔진이 모든 분할을 다 시도하고서야 실패한다. */
+    /** 'b' がないので絶対にマッチしない — エンジンはすべての分割を試し尽くしてからようやく失敗する。 */
     private String input(int aCount) {
         return "a".repeat(aCount);
     }
 
     /**
-     * 매칭을 데몬 스레드에서 돌려, 만에 하나 폭주해도 검증 자체는 끝나게 한다.
+     * マッチをデーモンスレッドで回し、万一暴走しても検証自体は終わるようにする。
      *
-     * @return 경과 시간(마이크로초). 밀리초로 재면 짧은 쪽이 0~1 로 뭉개져 배수를 못 잡는다.
+     * @return 経過時間(マイクロ秒)。ミリ秒で測ると短い側が 0~1 に潰れて倍率が取れない。
      */
     private long measure(Pattern pattern, String input) throws Exception {
         AtomicLong elapsed = new AtomicLong(-1);

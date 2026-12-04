@@ -1,5 +1,5 @@
 -- Q3: Shipping Priority (3-way join + Top-N)
--- 튜닝 포인트: 조인 순서, c_mktsegment/날짜 인덱스, LIMIT pushdown
+-- チューニングポイント: 結合順序、c_mktsegment/日付インデックス、LIMIT pushdown
 select
     l_orderkey,
     sum(l_extendedprice * (1 - l_discount)) as revenue,

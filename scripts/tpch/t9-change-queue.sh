@@ -1,64 +1,64 @@
 #!/usr/bin/env bash
-# §T-9 확장: 변경 큐 + 비동기 전파는 동기 트리거보다 싼가.
+# §T-9 拡張: 変更キュー + 非同期伝播は同期トリガーより安いか。
 #
-# 지금까지의 흐름
-#   t9-trigger-sync.sh  : 동기 트리거는 단일 세션에서 드리프트 0 → "안전해 보인다"
-#   t9-concurrency.sh   : 동시성에서 드리프트 재현 → FOR SHARE 로 수정
-#   t9-lock-range.sh    : FOR SHARE 는 대형 계정 + 높은 적중률에서 처리량 2.21배 손해
-#   이 스크립트          : 그럼 락을 쓰지 않는 세 번째 길은 얼마짜리인가
+# これまでの流れ
+#   t9-trigger-sync.sh  : 同期トリガーは単一セッションでドリフト 0 → 「安全に見える」
+#   t9-concurrency.sh   : 並行実行でドリフトを再現 → FOR SHARE で修正
+#   t9-lock-range.sh    : FOR SHARE は大口アカウント + 高い命中率で処理量 2.21 倍の損失
+#   本スクリプト        : では、ロックを使わない 3 つ目の道はいくらかかるか
 #
-# 비교 대상 (같은 워크로드, 같은 데이터)
-#   A. 트리거 없음            — 기준선. 파생 테이블을 갱신하지 않음(= 정합성 포기)
-#   B. 동기 트리거 naive      — 즉시 전파, 락 없음        → 드리프트 있음
-#   C. 동기 트리거 FOR SHARE  — 즉시 전파, 행 락          → 강한 정합성, 경합 비쌈
-#   D. 변경 큐 (워커 OFF)     — 큐에 키만 INSERT          → 쓰기 경로만의 비용
-#   E. 변경 큐 (워커 ON)      — D + 백그라운드 전파       → 시스템 전체 비용
+# 比較対象 (同じワークロード、同じデータ)
+#   A. トリガーなし            — 基準線。派生テーブルを更新しない(= 整合性を放棄)
+#   B. 同期トリガー naive      — 即時伝播、ロックなし      → ドリフトあり
+#   C. 同期トリガー FOR SHARE  — 即時伝播、行ロック        → 強い整合性、競合が高くつく
+#   D. 変更キュー (ワーカー OFF) — キューにキーだけ INSERT  → 書き込み経路だけのコスト
+#   E. 変更キュー (ワーカー ON)  — D + バックグラウンド伝播 → システム全体のコスト
 #
-# 큐 설계에서 중요한 것 두 가지
-#   1) 큐에는 **값이 아니라 키만** 넣는다. 워커가 적용 시점에 진실을 다시 읽는다.
-#      → 멱등하고 순서에 무관해진다. 같은 키를 열 번 처리해도 결과가 같고,
-#        한 배치 안에서 같은 키가 반복되면 한 번만 일한다(합침/coalescing).
-#   2) 원본 변경과 큐 INSERT 가 **같은 트랜잭션**에서 커밋된다.
-#      → 워커가 큐 항목을 볼 수 있다는 것은 그 변경도 이미 볼 수 있다는 뜻이다.
-#        그래서 워커는 절대 낡은 값을 읽지 않는다. 경쟁이 지연으로 바뀐다.
+# キュー設計で重要なこと 2 つ
+#   1) キューには**値ではなくキーだけ**を入れる。ワーカーが適用時点で真の値を読み直す。
+#      → 冪等で順序に依存しなくなる。同じキーを 10 回処理しても結果は同じで、
+#        1 バッチ内で同じキーが繰り返されれば 1 回だけ処理する(合併/coalescing)。
+#   2) 元データの変更とキュー INSERT が**同じトランザクション**でコミットされる。
+#      → ワーカーがキュー項目を見られるということは、その変更もすでに見えるということだ。
+#        だからワーカーは決して古い値を読まない。競合が遅延に変わる。
 #
-# 사용법:
-#   ./t9-change-queue.sh            # 8 clients / 15초
+# 使い方:
+#   ./t9-change-queue.sh            # 8 clients / 15 秒
 #   ./t9-change-queue.sh 16 30
 #
-# 선행 조건: schema → load → index 완료
-# 주의: orders.o_custkey / customer.c_mktsegment / lineitem 을 변형한다. 끝나면 재적재 권장.
+# 前提条件: schema → load → index 完了
+# 注意: orders.o_custkey / customer.c_mktsegment / lineitem を変更する。終了後は再ロード推奨。
 set -uo pipefail
 
 CLIENTS="${1:-8}"
 SECS="${2:-15}"
 PGHOST_="${PGHOST:-localhost}"
 PGPORT_="${PGPORT:-5432}"
-# work_mem — 큰 해시·정렬이 디스크로 넘치지 않게 **이 스크립트가 여는 세션에만** 건다.
-# PGOPTIONS 는 libpq 환경변수라 psql 과 pgbench 모두에 전달된다.
-# 서버 기본값은 건드리지 않는다 — 다른 실습의 측정 조건을 바꾸지 않기 위해서다.
+# work_mem — 大きなハッシュ・ソートがディスクにあふれないよう、**このスクリプトが開くセッションにだけ**設定する。
+# PGOPTIONS は libpq の環境変数なので psql と pgbench の両方に渡る。
+# サーバーのデフォルト値には触れない — 他の実習の測定条件を変えないためである。
 #
-# work_mem 은 **미리 잡아 두는 양이 아니라 상한**이다. 넘칠 일이 없으면 올려도
-# 아무 일도 안 일어나고(200만 행 tpcds·SF=0.5 tpch 에서 64MB 와 4GB 가 동일),
-# **넘기는 순간부터 지배적이 된다** — 해시가 디스크로 흘러 비용이 계단처럼 뛴다.
-# 그 경계는 생각보다 낮다: t7 의 UNION 은 팩트 200만 행당 약 28.7MB 를 쓰므로
-# 기본값 64MB 를 넘기는 지점이 약 457만 행이다(억 단위가 아니다).
-# 넘치는지는 EXPLAIN 의 'Batches: N(N>1)' / 'Disk Usage' 로 판별한다.
+# work_mem は**事前に確保する量ではなく上限**である。あふれることがなければ上げても
+# 何も起きず(200万行の tpcds・SF=0.5 の tpch では 64MB と 4GB が同一)、
+# **超えた瞬間から支配的になる** — ハッシュがディスクに流れ、コストが階段状に跳ね上がる。
+# その境界は思ったより低い: t7 の UNION はファクト 200万行あたり約 28.7MB を使うので
+# デフォルト 64MB を超えるのは約 457万行である(億単位ではない)。
+# あふれたかどうかは EXPLAIN の 'Batches: N(N>1)' / 'Disk Usage' で判別する。
 #
-# 다만 연산 노드당·병렬 워커당 붙으므로 RAM 이 작은 장비에서는 낮춰 잡을 것:
+# ただし演算ノードごと・並列ワーカーごとに効くので、RAM の小さいマシンでは低めに設定すること:
 #   WORK_MEM=512MB ./<script>.sh
 WORK_MEM="${WORK_MEM:-4096MB}"
 export PGOPTIONS="-c work_mem=$WORK_MEM"
 
 
-# PGPASSWORD 은 export 한다. pgbench 도 이 환경변수를 쓰고, timeout 으로 감쌀 psql 도
-# 셸 함수가 아니라 실제 명령이어야 하기 때문이다(아래 tsql 주석 참고).
+# PGPASSWORD は export する。pgbench もこの環境変数を使い、timeout で包む psql も
+# シェル関数ではなく実コマンドでなければならないからだ(下の tsql のコメント参照)。
 export PGPASSWORD=tuner
-# 클라이언트가 호스트에 있을 수도, 컨테이너 안에만 있을 수도 있다. 없다고 그냥 두면
-# psql 호출이 전부 빈 값을 돌려주고, 그 빈 값이 **다른 진단으로 둔갑한다** —
-# 실제로 "psql: command not found" 뒤에 "lineitem 에 인덱스가 없습니다"가 찍혀,
-# 사용자가 멀쩡한 DB 에 index 를 다시 돌렸다. 그래서 여기서 갈라 두고,
-# 아래 pg_precheck 이 '클라이언트 없음'과 '접속 불가'와 '인덱스 없음'을 구분해 말한다.
+# クライアントはホストにあることも、コンテナ内にしかないこともある。ないのを放置すると
+# psql 呼び出しがすべて空値を返し、その空値が**別の診断に化ける** —
+# 実際に "psql: command not found" の後に「lineitem にインデックスがない」と表示され、
+# ユーザーが正常な DB に index を再実行した。そこでここで分岐させておき、
+# 下の pg_precheck が「クライアントなし」「接続不可」「インデックスなし」を区別して伝える。
 CONTAINER="${CONTAINER:-tuninglab-postgres}"
 if command -v psql >/dev/null 2>&1; then
   PG_VIA=host
@@ -72,27 +72,27 @@ else
   PSQL(){ docker exec -i -e PGPASSWORD=tuner -e PGOPTIONS="${PGOPTIONS:-}" "$CONTAINER" psql -U tuner -d tpch -X -q "$@"; }
   PGBENCH(){ docker exec -i -e PGPASSWORD=tuner -e PGOPTIONS="${PGOPTIONS:-}" "$CONTAINER" pgbench -U tuner "$@"; }
 fi
-# 진단을 섞지 않는다 — 원인마다 다른 문장을 준다.
+# 診断を混ぜない — 原因ごとに別のメッセージを出す。
 pg_precheck() {
   if [ "$PG_VIA" = docker ] && ! command -v docker >/dev/null 2>&1; then
-    echo "  [중단] psql 도 docker 도 없습니다. 둘 중 하나:"
+    echo "  [中断] psql も docker もない。どちらか一方を:"
     echo "         sudo apt install postgresql-client"
     echo "         docker compose -f docker/docker-compose.yml up -d postgres"
     exit 1
   fi
-  # 이 시점에 sql() 은 아직 정의 전일 수 있다(스크립트마다 순서가 다르다).
-  # 정의돼 있는 쪽을 골라 직접 찔러 본다.
+  # この時点で sql() はまだ定義前かもしれない(スクリプトごとに順序が異なる)。
+  # 定義済みの方を選んで直接叩いてみる。
   local ok=""
   if declare -f PSQL >/dev/null 2>&1; then ok=$(PSQL -tAc "SELECT 1" 2>/dev/null)
   elif declare -f q >/dev/null 2>&1;    then ok=$(q "SELECT 1" 2>/dev/null); fi
   if ! printf %s "$ok" | grep -q 1; then
-    echo "  [중단] PostgreSQL 에 접속할 수 없습니다 (경로: $PG_VIA)."
-    [ "$PG_VIA" = docker ] && echo "         docker start $CONTAINER   # 컨테이너 이름이 다르면 CONTAINER=... 로 준다"
+    echo "  [中断] PostgreSQL に接続できない (経路: $PG_VIA)。"
+    [ "$PG_VIA" = docker ] && echo "         docker start $CONTAINER   # コンテナ名が異なれば CONTAINER=... で指定する"
     echo "         ./scripts/restore-lab.sh --check"
     exit 1
   fi
 }
-# 컨테이너 경로에서는 -f 로 줄 파일이 **컨테이너 안에** 있어야 한다. 경로를 바꿔 준다.
+# コンテナ経路では -f に渡すファイルが**コンテナ内に**なければならない。パスを置き換える。
 pg_stage() {
   if [ "$PG_VIA" = host ]; then printf %s "$1"; return; fi
   docker cp "$1" "$CONTAINER:/tmp/$(basename "$1")" >/dev/null 2>&1
@@ -103,27 +103,27 @@ pg_stage() {
 pg_precheck
 
 sql(){ PSQL -tAc "$1"; }
-# ── 규모 가드 ── (sql/q 정의 **뒤**여야 한다 — 앞에 뒀다가 "sql: command not found")
+# ── 規模ガード ── (sql/q の定義より**後**であること — 前に置いたら "sql: command not found" になった)
 . "$(cd "$(dirname "$0")/../.." && pwd)/scripts/_scale-guard.inc"
 scale_guard "$(sql "SELECT count(*) FROM lineitem")" 17 "$0"
 . "$(cd "$(dirname "$0")/../.." && pwd)/scripts/_abort-trap.inc"
-# timeout 은 외부 바이너리라 **셸 함수를 실행할 수 없다.**
-#   timeout 20 sql "..."  →  "failed to run command 'sql'" 로 즉시 실패한다(정정 목록 10번).
-# **래퍼를 거쳐야 한다.** 여기만 psql 을 직접 불렀다가, 호스트에 클라이언트가 없는
-# 환경에서 `psql: command not found` 로 즉시 끝났다. 2>&1 >/dev/null 로 삼켜져서
-# ②의 경합 측정이 "3ms / 2ms — 안 막혔다"로 찍혔다. **실행이 안 된 것을 결과로 읽을 뻔했다.**
-# 바깥 `timeout` 대신 **서버의 statement_timeout** 을 쓴다. 함수는 bash -c 하위 셸에
-# 안 보이므로 timeout 과 래퍼를 같이 쓸 수 없고, 어차피 여기서 재려는 것은
-# '락을 얼마나 기다리는가'라 서버 쪽에서 끊는 게 맞다(전송 경로와 무관해진다).
+# timeout は外部バイナリなので**シェル関数を実行できない。**
+#   timeout 20 sql "..."  →  "failed to run command 'sql'" で即失敗する(訂正リスト 10 番)。
+# **ラッパーを経由しなければならない。** ここだけ psql を直接呼んでいたため、ホストにクライアントがない
+# 環境で `psql: command not found` で即終了した。2>&1 >/dev/null で握りつぶされ、
+# ② の競合測定が「3ms / 2ms — ブロックされなかった」と表示された。**実行されなかったものを結果と読むところだった。**
+# 外側の `timeout` の代わりに**サーバーの statement_timeout** を使う。関数は bash -c のサブシェルから
+# 見えないので timeout とラッパーは併用できず、どのみちここで測りたいのは
+# 「ロックをどれだけ待つか」なのでサーバー側で打ち切るのが正しい(転送経路に依存しなくなる)。
 tsql(){ PSQL -tAc "SET statement_timeout='$1s'; $2" 2>/dev/null; }
 
 NIDX=$(sql "SELECT count(*) FROM pg_indexes WHERE tablename='lineitem'")
-[ "${NIDX:-0}" -lt 2 ] && { echo "  [중단] index 를 먼저 실행하세요."; exit 1; }
+[ "${NIDX:-0}" -lt 2 ] && { echo "  [中断] 先に index を実行すること。"; exit 1; }
 
-echo "§T-9 변경 큐 + 비동기 전파 — ${CLIENTS} clients / ${SECS}초 / $(nproc) CPU"
+echo "§T-9 変更キュー + 非同期伝播 — ${CLIENTS} clients / ${SECS} 秒 / $(nproc) CPU"
 echo
 
-# ── 스키마 ────────────────────────────────────────────────────────────
+# ── スキーマ ────────────────────────────────────────────────────────────
 PSQL >/dev/null 2>&1 <<'EOSQL'
 SET client_min_messages=warning;
 DROP TABLE IF EXISTS lineitem_denorm CASCADE;
@@ -142,17 +142,17 @@ CREATE TABLE denorm_queue (
 DROP TABLE IF EXISTS denorm_stat;
 CREATE TABLE denorm_stat(t TIMESTAMPTZ DEFAULT clock_timestamp(), applied INT,
                          distinct_keys INT, lag_ms NUMERIC);
--- ①의 등급값을 매번 확실히 다르게 만들기 위한 시퀀스.
--- random() 을 쓰면 새 값이 옛 값과 같아 트리거가 no-op 이 되는 경우가 섞이고,
--- 최소값을 취하는 순간 **그 no-op 만 골라내게 된다**(실제로 겪었다, 정정 목록 11번).
+-- ① のセグメント値を毎回確実に異なる値にするためのシーケンス。
+-- random() を使うと新しい値が古い値と同じになってトリガーが no-op になるケースが混じり、
+-- 最小値を取った瞬間**その no-op だけを選び出すことになる**(実際に経験した、訂正リスト 11 番)。
 DROP SEQUENCE IF EXISTS seg_seq; CREATE SEQUENCE seg_seq;
 
--- 원본 고객 분포를 보관한다. setsize() 가 o_custkey 를 뭉개므로 복원 수단이 필요하다.
+-- 元の顧客分布を保管する。setsize() が o_custkey を潰すので復元手段が必要である。
 DROP TABLE IF EXISTS orders_cust_bak;
 CREATE TABLE orders_cust_bak AS SELECT o_orderkey, o_custkey FROM orders;
 ALTER TABLE orders_cust_bak ADD PRIMARY KEY (o_orderkey);
 
--- ── 동기 트리거: 완전 naive(락 없음) ──
+-- ── 同期トリガー: 完全な naive(ロックなし) ──
 CREATE OR REPLACE FUNCTION sync_cust_naive() RETURNS trigger AS $$
 BEGIN
   IF NEW.c_mktsegment IS DISTINCT FROM OLD.c_mktsegment THEN
@@ -179,7 +179,7 @@ BEGIN
   RETURN NEW;
 END $$ LANGUAGE plpgsql;
 
--- ── 동기 트리거: 3경로 FOR SHARE 수정본 (t9-concurrency.sh 의 결론) ──
+-- ── 同期トリガー: 3 経路 FOR SHARE 修正版 (t9-concurrency.sh の結論) ──
 CREATE OR REPLACE FUNCTION sync_cust_fs() RETURNS trigger AS $$
 BEGIN
   IF NEW.c_mktsegment IS DISTINCT FROM OLD.c_mktsegment THEN
@@ -206,7 +206,7 @@ BEGIN
   RETURN NEW;
 END $$ LANGUAGE plpgsql;
 
--- ── 큐 적재 트리거: 값이 아니라 키만 넣는다 ──
+-- ── キュー投入トリガー: 値ではなくキーだけを入れる ──
 CREATE OR REPLACE FUNCTION enq_cust() RETURNS trigger AS $$
 BEGIN
   IF NEW.c_mktsegment IS DISTINCT FROM OLD.c_mktsegment THEN
@@ -227,16 +227,16 @@ BEGIN
   RETURN NEW;
 END $$ LANGUAGE plpgsql;
 
--- ── 워커: 배치를 claim 해서 진실을 다시 읽어 덮어쓴다 ──
--- **다른 실습이 남긴 같은 이름의 함수를 먼저 지운다.**
--- t9-notify-vs-poll.sh 는 denorm_drain 을 (OUT applied, OUT depth) 로 정의한다 —
--- 반환형이 record 라서 여기 INT 버전이 CREATE OR REPLACE 로 **덮이지 않는다**:
+-- ── ワーカー: バッチを claim し、真の値を読み直して上書きする ──
+-- **他の実習が残した同名の関数を先に削除する。**
+-- t9-notify-vs-poll.sh は denorm_drain を (OUT applied, OUT depth) で定義する —
+-- 戻り値型が record なので、ここの INT 版は CREATE OR REPLACE で**上書きされない**:
 --   ERROR: cannot change return type of existing function
--- 그런데 이 heredoc 은 2>/dev/null 이라 그 에러가 삼켜진다. 그러면 남의 함수가 그대로
--- 살아 있고, denorm_worker 가 n := denorm_drain(batch) 에서 런타임에 죽는다:
+-- ところがこの heredoc は 2>/dev/null なのでそのエラーが握りつぶされる。すると他人の関数がそのまま
+-- 生き残り、denorm_worker が n := denorm_drain(batch) で実行時に落ちる:
 --   ERROR: invalid input syntax for type integer: "(0,0)"
--- 워커는 아무것도 못 비우고 **표는 전부 0ms 로 찍힌다** — 실패가 측정값으로 둔갑한다.
--- 실제로 notify-vs-poll 을 먼저 돌린 환경에서 그 상태가 나왔다.
+-- ワーカーは何も消化できず**表はすべて 0ms と表示される** — 失敗が測定値に化ける。
+-- 実際に notify-vs-poll を先に回した環境でその状態になった。
 DROP FUNCTION IF EXISTS denorm_drain(INT);
 CREATE OR REPLACE FUNCTION denorm_drain(batch INT DEFAULT 500) RETURNS INT AS $$
 DECLARE ck BIGINT[]; ok BIGINT[]; lk BIGINT[]; ln INT[]; n INT; dk INT; lag NUMERIC;
@@ -284,8 +284,8 @@ BEGIN
   RETURN n;
 END $$ LANGUAGE plpgsql;
 
--- 프로시저여야 루프 안에서 COMMIT 할 수 있다. 함수로 만들면 전체가 한 트랜잭션이 되어
--- "비동기 점진 반영"이라는 성질 자체가 사라진다.
+-- プロシージャでないとループ内で COMMIT できない。関数にすると全体が 1 トランザクションになり
+-- 「非同期で漸進的に反映」という性質そのものが失われる。
 CREATE OR REPLACE PROCEDURE denorm_worker(secs NUMERIC, batch INT DEFAULT 500) AS $$
 DECLARE dl TIMESTAMPTZ := clock_timestamp() + (secs||' seconds')::interval; n INT;
 BEGIN
@@ -298,29 +298,29 @@ BEGIN
 END $$ LANGUAGE plpgsql;
 EOSQL
 
-# ── 준비가 실제로 먹었는지 확인한다 ─────────────────────────────────
-# **위 heredoc 은 2>/dev/null 이라 실패를 삼킨다.** 삼켜진 실패는 0ms 측정값으로
-# 둔갑한다 — 워커가 못 도는데 표는 멀쩡히 찍히고 해석문이 그 0 을 서술한다.
-# 실제로 t9-notify-vs-poll 이 남긴 record 반환 denorm_drain 때문에 그 상태가 나왔다.
-# 그래서 만들어 놓고 **불러 본다.** 여기서 죽는 게 0ms 표를 믿는 것보다 낫다.
+# ── 準備が実際に効いたかを確認する ─────────────────────────────────
+# **上の heredoc は 2>/dev/null なので失敗を握りつぶす。** 握りつぶされた失敗は 0ms の測定値に
+# 化ける — ワーカーが回っていないのに表は普通に表示され、解釈文がその 0 を説明してしまう。
+# 実際に t9-notify-vs-poll が残した record を返す denorm_drain のせいでその状態になった。
+# だから作った後に**呼んでみる。** ここで落ちる方が 0ms の表を信じるよりましだ。
 DRAIN_RET=$(sql "SELECT pg_get_function_result(oid) FROM pg_proc WHERE proname='denorm_drain'")
 if [ "$DRAIN_RET" != "integer" ]; then
-  echo "  [중단] denorm_drain 의 반환형이 'integer' 가 아니라 '${DRAIN_RET:-없음}' 이다."
-  echo "         다른 실습(t9-notify-vs-poll)이 남긴 함수가 그대로 살아 있다는 뜻이다."
-  echo "         CREATE OR REPLACE 는 반환형을 못 바꾸므로 조용히 덮이지 않았다."
-  echo "         이 상태로 두면 워커가 런타임에 죽고 **표가 전부 0 으로 찍힌다.**"
-  echo "         고치려면:  psql -U tuner -d tpch -c 'DROP FUNCTION IF EXISTS denorm_drain(INT)'"
+  echo "  [中断] denorm_drain の戻り値型が 'integer' ではなく '${DRAIN_RET:-なし}' である。"
+  echo "         他の実習(t9-notify-vs-poll)が残した関数がそのまま生きているということだ。"
+  echo "         CREATE OR REPLACE は戻り値型を変えられないので、黙って上書きされなかった。"
+  echo "         このままだとワーカーが実行時に落ち、**表がすべて 0 と表示される。**"
+  echo "         直すには:  psql -U tuner -d tpch -c 'DROP FUNCTION IF EXISTS denorm_drain(INT)'"
   exit 1
 fi
 CALL_ERR=$(PSQL -tAc "CALL denorm_worker(0.1, 10);" 2>&1 | grep -i "^ERROR" | head -1)
 if [ -n "$CALL_ERR" ]; then
-  echo "  [중단] 워커를 불러 봤더니 실패한다: $CALL_ERR"
-  echo "         준비 단계가 제대로 안 돌았다. 이 상태의 측정값은 전부 0 이 된다."
+  echo "  [中断] ワーカーを呼んでみたら失敗する: $CALL_ERR"
+  echo "         準備段階が正しく回らなかった。この状態の測定値はすべて 0 になる。"
   exit 1
 fi
 
 
-# ── 헬퍼 ──────────────────────────────────────────────────────────────
+# ── ヘルパー ──────────────────────────────────────────────────────────────
 mode(){   # off | naive | fs | queue
   sql "DROP TRIGGER IF EXISTS t_sync_cust ON customer; DROP TRIGGER IF EXISTS t_sync_ord ON orders;
        DROP TRIGGER IF EXISTS t_sync_li ON lineitem;   DROP TRIGGER IF EXISTS t_enq_cust ON customer;
@@ -337,7 +337,7 @@ mode(){   # off | naive | fs | queue
            CREATE TRIGGER t_enq_line AFTER INSERT ON lineitem FOR EACH ROW EXECUTE FUNCTION enq_line();" >/dev/null 2>&1;;
   esac
 }
-# 벤치가 넣은 합성 라인(l_linenumber>=90)을 치운다. TPC-H 원본은 최대 7이다.
+# ベンチが入れた合成行(l_linenumber>=90)を片付ける。TPC-H の元データは最大 7 である。
 clean_synth(){ sql "DELETE FROM lineitem WHERE l_linenumber >= 90;" >/dev/null 2>&1; }
 refill(){ sql "TRUNCATE lineitem_denorm; TRUNCATE denorm_queue; TRUNCATE denorm_stat;
   INSERT INTO lineitem_denorm SELECT l.l_orderkey,l.l_linenumber,l.l_extendedprice,l.l_discount,
@@ -347,15 +347,15 @@ refill(){ sql "TRUNCATE lineitem_denorm; TRUNCATE denorm_queue; TRUNCATE denorm_
 natural(){ sql "UPDATE orders o SET o_custkey=b.o_custkey FROM orders_cust_bak b
                  WHERE o.o_orderkey=b.o_orderkey AND o.o_custkey IS DISTINCT FROM b.o_custkey;" >/dev/null 2>&1; }
 setsize(){ natural; sql "UPDATE orders SET o_custkey=1 WHERE o_orderkey <= $1;" >/dev/null 2>&1; }
-# ── 드리프트 검사: 2단계 ───────────────────────────────────────────────
-# 예전에는 바로 **양방향 EXCEPT** 를 던졌다. 양쪽 6,000만 행을 정렬·해시하는 일이라
-# work_mem 을 넘는 순간 선형을 벗어난다 — SF=10 에서 사용자가 이 쿼리 하나에 갇혔다
-# (pg_stat_activity 상 wait_event 없음 = 락 대기 0, 순수한 일의 양이었다).
+# ── ドリフト検査: 2 段階 ───────────────────────────────────────────────
+# 以前はいきなり**双方向 EXCEPT** を投げていた。両側 6,000 万行をソート・ハッシュする仕事なので
+# work_mem を超えた瞬間に線形から外れる — SF=10 でユーザーがこのクエリ 1 つに閉じ込められた
+# (pg_stat_activity 上 wait_event なし = ロック待ち 0、純粋な仕事量だった)。
 #
-# 1단계: 행수 + 체크섬. **정렬이 없어** 각 한 번씩 훑으면 끝난다.
-#        SF=0.5 실측 EXCEPT 11.0초 vs 체크섬 6.1초이고, 규모가 커질수록 차이가 벌어진다
-#        (한쪽은 정렬, 다른 쪽은 스캔이라서). 같으면 0 으로 확정하고 끝낸다.
-# 2단계: 다를 때만 정확한 건수를 센다 — 틀린 걸 확인했으면 비용을 치를 값이 있다.
+# 1 段階目: 行数 + チェックサム。**ソートがないので**それぞれ 1 回走査すれば終わる。
+#        SF=0.5 の実測で EXCEPT 11.0 秒 vs チェックサム 6.1 秒、規模が大きくなるほど差が開く
+#        (片方はソート、もう片方はスキャンなので)。同じなら 0 と確定して終える。
+# 2 段階目: 異なるときだけ正確な件数を数える — ずれを確認したならコストを払う価値がある。
 DRIFT_TRUTH="SELECT l.l_orderkey,l.l_linenumber,c.c_mktsegment,o.o_orderdate,o.o_shippriority
              FROM lineitem l JOIN orders o ON l.l_orderkey=o.o_orderkey
                              JOIN customer c ON o.o_custkey=c.c_custkey"
@@ -374,12 +374,12 @@ drift(){
 }
 mn(){ echo "$1"|tr ' ' '\n'|grep -v '^$'|sort -g|head -1; }
 
-# ── ① 단일 세션 쓰기 지연 ─────────────────────────────────────────────
-echo "── ① 쓰기 경로 지연: 고객 등급 1건 변경에 걸리는 시간 (5회 최소값) ──"
+# ── ① 単一セッションの書き込み遅延 ─────────────────────────────────────────────
+echo "── ① 書き込み経路の遅延: 顧客セグメント 1 件の変更にかかる時間 (5 回の最小値) ──"
 one(){ PSQL -c "\timing on" -c "BEGIN; UPDATE customer SET c_mktsegment='S'||nextval('seg_seq')
                                 WHERE c_custkey=1; ROLLBACK;" 2>/dev/null \
         | grep -m1 "^Time:" | grep -oE "[0-9]+\.[0-9]+"; }
-printf "  %-9s %-10s %10s %11s %9s %10s\n" "주문수" "denorm행" "naive" "FOR SHARE" "큐(ms)" "큐/naive"
+printf "  %-9s %-10s %10s %11s %9s %10s\n" "注文数" "denorm行" "naive" "FOR SHARE" "キュー(ms)" "キュー/naive"
 for N in 10 100 1000 5000; do
   setsize $N; refill
   LD=$(sql "SELECT count(*) FROM lineitem_denorm d JOIN orders o ON d.l_orderkey=o.o_orderkey WHERE o.o_custkey=1")
@@ -390,14 +390,14 @@ for N in 10 100 1000 5000; do
     R+=("$(mn "$X")")
   done
   printf "  %-9s %-10s %10s %11s %9s %10s\n" "$N" "$LD" "${R[0]}" "${R[1]}" "${R[2]}" \
-    "$(awk -v x=${R[0]} -v y=${R[2]} 'BEGIN{printf "%.2f배",y/x}')"
+    "$(awk -v x=${R[0]} -v y=${R[2]} 'BEGIN{printf "%.2f倍",y/x}')"
 done
-echo "  → 동기 트리거는 팬아웃에 비례해 커진다. 큐는 행 1개 INSERT 라 **크기와 무관하게 상수**다."
-echo "  ※ 단, 이 시점에 파생 테이블은 아직 안 고쳐졌다. 일이 사라진 게 아니라 미뤄졌을 뿐이다."
+echo "  → 同期トリガーはファンアウトに比例して大きくなる。キューは 1 行の INSERT なので**大きさに関係なく定数**である。"
+echo "  ※ ただし、この時点で派生テーブルはまだ直っていない。仕事が消えたのではなく、先送りされただけだ。"
 echo
 
-# ── ② 경합 비용 ───────────────────────────────────────────────────────
-echo "── ② 경합: 대형 고객(5,000주문) 등급 변경 트랜잭션이 열려 있는 동안 무관한 UPDATE orders ──"
+# ── ② 競合コスト ───────────────────────────────────────────────────────
+echo "── ② 競合: 大口顧客(5,000 注文)のセグメント変更トランザクションが開いている間の無関係な UPDATE orders ──"
 setsize 5000; refill
 V=$(sql "SELECT o_orderkey FROM orders WHERE o_custkey=1 ORDER BY o_orderkey LIMIT 1")
 for M in naive fs queue; do
@@ -406,30 +406,30 @@ for M in naive fs queue; do
          SELECT pg_sleep(5); ROLLBACK;" >/dev/null 2>&1 ) &
   sleep 2.5
   s=$(date +%s%N); tsql 20 "UPDATE orders SET o_shippriority=7 WHERE o_orderkey=$V;" >/dev/null 2>&1; e=$(date +%s%N)
-  printf "  %-10s 피해자 소요: %6d ms\n" "$M" $(( (e-s)/1000000 ))
+  printf "  %-10s 被害側の所要: %6d ms\n" "$M" $(( (e-s)/1000000 ))
   wait
 done
-echo "  → naive 도 막힌다. lineitem_denorm 행을 갱신하며 잡은 행 락이 sync_ord 경로와 겹치기 때문에,"
-echo "     FOR SHARE 를 안 써도 대형 고객에서는 어차피 막힌다."
-echo "  ※ 큐도 0 은 아니다. 앞선 트랜잭션이 customer 행을 잡고 있고 enq_ord 가 그 행을 읽지는"
-echo "     않지만, 큐 테이블 자체와 공용 자원에서 약간의 경합이 남는다. 그래도 한 자릿수 배 차이다."
+echo "  → naive でもブロックされる。lineitem_denorm の行を更新する際に取った行ロックが sync_ord 経路と重なるため、"
+echo "     FOR SHARE を使わなくても大口顧客ではどのみちブロックされる。"
+echo "  ※ キューも 0 ではない。先行トランザクションが customer の行を掴んでおり、enq_ord はその行を読みは"
+echo "     しないが、キューテーブル自体と共有リソースでわずかな競合が残る。それでも 1 桁倍の差である。"
 echo
 
-# ── ③ 처리량 ──────────────────────────────────────────────────────────
+# ── ③ 処理量 ──────────────────────────────────────────────────────────
 declare -A TPS
 bench(){ PGBENCH -f "$(pg_stage "$1")" \
            -c "$CLIENTS" -j 4 -T "$SECS" -n tpch 2>&1 | grep -oP 'tps = \K[0-9.]+' | head -1; }
-label(){ case $1 in off) echo "A. 트리거 없음";; naive) echo "B. 동기 naive";;
-                     fs) echo "C. 동기 FOR SHARE";; queue) echo "D. 큐 (워커 OFF)";;
-                     queue_w) echo "E. 큐 (워커 ON)";; esac; }
-throughput(){   # $1 = 워크로드 파일
-  # **첫 구성을 버리는 워밍업이 필요하다.** 루프 첫 번째가 A(트리거 없음)인데,
-  # 그게 차가운 채로 기준선이 되어 "대비" 열 전체가 밀렸다. 증거:
-  #   ③-a  A 610 tps vs D(큐+트리거) 690 → D 가 1.13배 빠르다
-  #   ③-b  A 524 tps vs D             697 → D 가 1.33배 빠르다
-  # 트리거를 **더** 다는 구성이 트리거 없는 것보다 빠를 수는 없다. 순서가 만든 값이다.
+label(){ case $1 in off) echo "A. トリガーなし";; naive) echo "B. 同期 naive";;
+                     fs) echo "C. 同期 FOR SHARE";; queue) echo "D. キュー (ワーカー OFF)";;
+                     queue_w) echo "E. キュー (ワーカー ON)";; esac; }
+throughput(){   # $1 = ワークロードファイル
+  # **最初の構成を捨てるウォームアップが必要である。** ループの最初が A(トリガーなし)だが、
+  # それが冷えたまま基準線になって「対比」列全体がずれた。証拠:
+  #   ③-a  A 610 tps vs D(キュー+トリガー) 690 → D が 1.13 倍速い
+  #   ③-b  A 524 tps vs D             697 → D が 1.33 倍速い
+  # トリガーを**さらに**付ける構成がトリガーなしより速いことはあり得ない。順序が作った値である。
   clean_synth; refill; mode off; bench "$1" >/dev/null 2>&1
-  printf "  %-20s %12s %8s %10s %10s\n" "구성" "tps" "대비" "큐잔량" "드리프트"
+  printf "  %-20s %12s %8s %10s %10s\n" "構成" "tps" "対比" "キュー残量" "ドリフト"
   for M in off naive fs queue queue_w; do
     clean_synth; refill
     [ "$M" = queue_w ] && mode queue || mode $M
@@ -439,22 +439,22 @@ throughput(){   # $1 = 워크로드 파일
       sleep 0.3
     fi
     T=$(bench "$1"); TPS[$M]=$T
-    if [ -n "$WPID" ]; then   # 워커가 큐를 비울 때까지 최대 60초 기다린 뒤 최종 상태를 본다
+    if [ -n "$WPID" ]; then   # ワーカーがキューを空にするまで最大 60 秒待ってから最終状態を見る
       QW=0; until [ "$(sql "SELECT count(*) FROM denorm_queue")" -eq 0 ] || [ $QW -ge 600 ]; do
         sleep 0.1; QW=$((QW+1)); done
       kill $WPID 2>/dev/null; wait $WPID 2>/dev/null
     fi
     Q=$(sql "SELECT count(*) FROM denorm_queue")
     printf "  %-20s %12s %8s %10s %10s\n" "$(label $M)" "$T" \
-      "$(awk -v a=${TPS[off]} -v b=$T 'BEGIN{printf "%.2f배",a/b}')" "$Q" "$(drift)"
+      "$(awk -v a=${TPS[off]} -v b=$T 'BEGIN{printf "%.2f倍",a/b}')" "$Q" "$(drift)"
   done
-  # 트리거를 더 다는 구성이 기준선보다 빠르면 물리적으로 불가능하다 — 남은 편향을 말한다.
+  # トリガーを余計に付ける構成が基準線より速いのは物理的に不可能 — 残った偏りを伝える。
   for M in naive fs queue queue_w; do
     if awk -v a="${TPS[off]}" -v b="${TPS[$M]}" 'BEGIN{exit !(b>a*1.05)}'; then
-      echo "  ⚠️ $(label $M) 가 '트리거 없음'보다 빠르게 나왔다 — **불가능한 값이다.**"
-      echo "     워밍업을 넣었는데도 남은 순서 편향이거나 노이즈다."
-      echo "     **이 표에서 A 와의 비교는 주장하지 말 것.** B·C 의 붕괴처럼 한 자릿수 배를"
-      echo "     넘는 차이만 읽는다(편중 실행에서 B 10배 · C 16배가 그 예다)."
+      echo "  ⚠️ $(label $M) が「トリガーなし」より速く出た — **あり得ない値である。**"
+      echo "     ウォームアップを入れたのに残った順序の偏りか、ノイズである。"
+      echo "     **この表で A との比較を主張しないこと。** B・C の崩壊のように 1 桁倍を"
+      echo "     超える差だけを読む(偏りのある実行での B 10 倍 · C 16 倍がその例)。"
       break
     fi
   done
@@ -496,18 +496,18 @@ ON CONFLICT DO NOTHING;
 END;
 EOF
 
-echo "── ③-a 처리량: 자연 분포 (TPC-H 원본, 고객당 평균 10주문) ──"
+echo "── ③-a 処理量: 自然分布 (TPC-H 元データ、顧客あたり平均 10 注文) ──"
 clean_synth; natural
 throughput /tmp/t9_q_nat.sql
 echo
 
-echo "── ③-b 처리량: 편중 (주문 1~5,000 전부 고객1 소유, 5% 트랜잭션이 그 고객 등급 변경) ──"
+echo "── ③-b 処理量: 偏り (注文 1~5,000 すべて顧客1 の所有、5% のトランザクションがその顧客のセグメントを変更) ──"
 clean_synth; setsize 5000
 throughput /tmp/t9_q_skew.sql
 echo
 
-# ── ④ 미뤄진 일은 어디로 갔나 ─────────────────────────────────────────
-echo "── ④ 미뤄진 일의 행방: 지연창 · 큐 적체 · 합침 효과 (편중 워크로드) ──"
+# ── ④ 先送りされた仕事はどこへ行ったか ─────────────────────────────────────────
+echo "── ④ 先送りされた仕事の行方: 遅延ウィンドウ · キューの滞留 · 合併効果 (偏りのあるワークロード) ──"
 clean_synth; setsize 5000; refill; mode queue
 ( sql "CALL denorm_worker($((SECS+40)), 1000);" >/dev/null 2>&1 ) & WPID=$!
 sleep 0.3
@@ -517,21 +517,21 @@ s=$(date +%s%N)
 QW=0; until [ "$(sql "SELECT count(*) FROM denorm_queue")" -eq 0 ] || [ $QW -ge 600 ]; do sleep 0.1; QW=$((QW+1)); done
 e=$(date +%s%N)
 kill $WPID 2>/dev/null; wait $WPID 2>/dev/null
-PSQL -c "SELECT count(*) AS 배치수, sum(applied) AS 큐항목, sum(distinct_keys) AS 실작업키,
-                round(100.0*(1-sum(distinct_keys)::numeric/nullif(sum(applied),0)),1) AS 합침절감pct,
-                round(avg(lag_ms)) AS 평균지연ms, round(max(lag_ms)) AS 최대지연ms
+PSQL -c "SELECT count(*) AS バッチ数, sum(applied) AS キュー項目, sum(distinct_keys) AS 実作業キー,
+                round(100.0*(1-sum(distinct_keys)::numeric/nullif(sum(applied),0)),1) AS 合併削減pct,
+                round(avg(lag_ms)) AS 平均遅延ms, round(max(lag_ms)) AS 最大遅延ms
            FROM denorm_stat;"
-echo "  부하 종료 시점 큐 잔량: $Q1 건 → 소진까지 $(( (e-s)/1000000 )) ms"
-echo "  최종 드리프트: $(drift)"
-echo "  → 큐는 비용을 없앤 게 아니라 **임계 경로 밖으로 옮겼다.** 총 일의 양은 그대로다."
-echo "     바뀐 것은 (a) 사용자가 기다리지 않는다 (b) 락을 오래 잡지 않는다 (c) 배치로 합쳐 덜 일한다."
-echo "  ※ 합침절감pct 는 **큐 항목 수 기준**이라 낮게 나온다(ord/line 키는 대부분 서로 다르다)."
-echo "     실제 절감은 cust 경로에 몰려 있다. 한 배치의 cust 항목 수십 건이 배열 원소 1개로 접히고,"
-echo "     그 1건이 2만 행짜리 UPDATE 를 한 번만 돌게 만든다 — 동기 트리거였다면 수십 번 돌 일이다."
+echo "  負荷終了時点のキュー残量: $Q1 件 → 消化まで $(( (e-s)/1000000 )) ms"
+echo "  最終ドリフト: $(drift)"
+echo "  → キューはコストを消したのではなく**クリティカルパスの外へ移した。** 総仕事量はそのままである。"
+echo "     変わったのは (a) ユーザーが待たない (b) ロックを長く握らない (c) バッチでまとめて仕事を減らす。"
+echo "  ※ 合併削減pct は**キュー項目数基準**なので低く出る(ord/line キーはほとんど互いに異なる)。"
+echo "     実際の削減は cust 経路に集中している。1 バッチの cust 項目数十件が配列要素 1 個に畳まれ、"
+echo "     その 1 件が 2 万行の UPDATE を 1 回だけ回すようにする — 同期トリガーなら数十回回るところだ。"
 echo
 
-# ── ⑤ 정합성: 겨냥한 경쟁에서 수렴하는가 ──────────────────────────────
-echo "── ⑤ 정합성: t9-concurrency.sh 가 잡아낸 H1 경쟁을 큐에서 재현 ──"
+# ── ⑤ 整合性: 狙った競合で収束するか ──────────────────────────────
+echo "── ⑤ 整合性: t9-concurrency.sh が捉えた H1 競合をキューで再現 ──"
 clean_synth; setsize 5000; refill; mode queue
 ORD=$(sql "SELECT o_orderkey FROM orders WHERE o_custkey=1 ORDER BY o_orderkey LIMIT 1")
 ( sql "BEGIN; UPDATE customer SET c_mktsegment='R'||nextval('seg_seq') WHERE c_custkey=1;
@@ -539,18 +539,18 @@ ORD=$(sql "SELECT o_orderkey FROM orders WHERE o_custkey=1 ORDER BY o_orderkey L
 sleep 0.7
 sql "UPDATE orders SET o_shippriority=9 WHERE o_orderkey=$ORD;" >/dev/null 2>&1
 wait
-echo "  전파 전 드리프트: $(drift)   (큐 잔량 $(sql "SELECT count(*) FROM denorm_queue"))"
+echo "  伝播前のドリフト: $(drift)   (キュー残量 $(sql "SELECT count(*) FROM denorm_queue"))"
 sql "SELECT denorm_drain(5000); SELECT denorm_drain(5000);" >/dev/null 2>&1
-echo "  전파 후 드리프트: $(drift)"
-echo "  → 큐 항목이 보인다는 것은 그 변경이 이미 커밋되어 보인다는 뜻이므로, 워커는 낡은 값을"
-echo "     읽을 수 없다. naive 동기 트리거의 경쟁(정합성 문제)이 큐에서는 지연(가시성 문제)이 된다."
+echo "  伝播後のドリフト: $(drift)"
+echo "  → キュー項目が見えるということはその変更がすでにコミットされて見えるということなので、ワーカーは古い値を"
+echo "     読めない。naive 同期トリガーの競合(整合性の問題)が、キューでは遅延(可視性の問題)になる。"
 echo
 
-# ── ⑥ 워커가 죽으면: 정합성 배치 비용 ─────────────────────────────────
-echo "── ⑥ 워커가 죽으면 드리프트는 무한정 남는다 → 정합성 배치가 필수 ──"
+# ── ⑥ ワーカーが死んだら: 整合性バッチのコスト ─────────────────────────────────
+echo "── ⑥ ワーカーが死ぬとドリフトは無期限に残る → 整合性バッチが必須 ──"
 sql "UPDATE customer SET c_mktsegment='LOST' WHERE c_custkey BETWEEN 1 AND 50;" >/dev/null 2>&1
-sql "TRUNCATE denorm_queue;" >/dev/null 2>&1     # 큐/워커 유실 시뮬레이션
-echo "  큐 유실 후 드리프트: $(drift)  ← 큐가 비었으므로 워커는 영원히 못 고친다"
+sql "TRUNCATE denorm_queue;" >/dev/null 2>&1     # キュー/ワーカー消失のシミュレーション
+echo "  キュー消失後のドリフト: $(drift)  ← キューが空なのでワーカーは永遠に直せない"
 RC=""
 for i in 1 2 3; do
   s=$(date +%s%N)
@@ -564,35 +564,35 @@ for i in 1 2 3; do
               IS DISTINCT FROM (t.c_mktsegment,t.o_orderdate,t.o_shippriority);" >/dev/null 2>&1
   e=$(date +%s%N); RC="$RC $(( (e-s)/1000000 ))"
 done
-echo "  전량 대사(reconciliation) 소요: $(mn "$RC") ms (3회 최소값, 300만 행 풀스캔)"
-echo "  대사 후 드리프트: $(drift)"
+echo "  全量突き合わせ(reconciliation)の所要: $(mn "$RC") ms (3 回の最小値、300 万行のフルスキャン)"
+echo "  突き合わせ後のドリフト: $(drift)"
 echo
 
-echo "해석:"
-echo "  · 큐가 산 것: 쓰기 지연의 상수화(팬아웃 무관), 피해 반경 축소, 편중 하에서의 처리량 유지"
-echo "  · 자연 분포에서는 큐(E)와 FOR SHARE(C)의 처리량이 거의 같다. 큐의 이득은 처리량이 아니라"
-echo "    **쓰기 지연과 피해 반경**이다. 처리량 차이는 편중이 생겨야 벌어진다."
-echo "  · 큐가 판 것: 지연창, 큐/워커라는 운영 대상, 대사 배치의 상시 운영,"
-echo "                그리고 '읽는 쪽이 낡은 값을 견딜 수 있는가'라는 새 요구사항"
-echo "  · 총 일의 양은 줄지 않는다. 옮겨졌을 뿐이다 — 임계 경로 밖으로, 그리고 배치로."
-echo "  · 팬아웃 자체가 감당 불가면 큐도 못 구한다. 지연이 무한정 늘 뿐이다."
-echo "  → 선택 기준은 '정합성이 중요한가'가 아니라 '읽는 쪽의 지연 예산이 얼마인가'다."
+echo "解釈:"
+echo "  · キューが買ったもの: 書き込み遅延の定数化(ファンアウトに無関係)、被害半径の縮小、偏り下での処理量維持"
+echo "  · 自然分布ではキュー(E)と FOR SHARE(C)の処理量はほぼ同じ。キューの利得は処理量ではなく"
+echo "    **書き込み遅延と被害半径**である。処理量の差は偏りが生じて初めて開く。"
+echo "  · キューが売ったもの: 遅延ウィンドウ、キュー/ワーカーという運用対象、突き合わせバッチの常時運用、"
+echo "                そして「読む側が古い値に耐えられるか」という新たな要件"
+echo "  · 総仕事量は減らない。移されただけだ — クリティカルパスの外へ、そしてバッチへ。"
+echo "  · ファンアウト自体が手に負えなければキューでも救えない。遅延が無限に伸びるだけだ。"
+echo "  → 選択基準は「整合性が重要か」ではなく「読む側の遅延予算がどれだけあるか」である。"
 echo
 
-# ── 정리 ──────────────────────────────────────────────────────────────
-# 명령을 찍기만 하면 안 된다 — 트리거는 원본의 모든 쓰기에 발화하고, 남은 큐/denorm
-# 테이블은 다음 실습의 숫자를 조용히 바꾼다. 되돌릴 수 있는 것은 되돌리고,
-# 못 되돌리는 것은 무엇이 남았는지 정확히 말한다.
-echo "정리:"
+# ── 後片付け ──────────────────────────────────────────────────────────────
+# コマンドを表示するだけではいけない — トリガーは元データのすべての書き込みで発火し、残ったキュー/denorm
+# テーブルは次の実習の数字を黙って変える。戻せるものは戻し、
+# 戻せないものは何が残ったかを正確に伝える。
+echo "後片付け:"
 if [ "${KEEP:-0}" = "1" ]; then
-  echo "  KEEP=1 — 남겨 둔다. ⚠️ 트리거가 남으면 이후 모든 쓰기에 발화한다."
+  echo "  KEEP=1 — 残しておく。⚠️ トリガーが残るとその後のすべての書き込みで発火する。"
 else
   sql "UPDATE orders o SET o_custkey=b.o_custkey FROM orders_cust_bak b
        WHERE o.o_orderkey=b.o_orderkey AND o.o_custkey IS DISTINCT FROM b.o_custkey;" >/dev/null 2>&1
   sql "DELETE FROM lineitem WHERE l_linenumber >= 90;" >/dev/null 2>&1
-  # **t_enq_* 도 지운다.** 이 스크립트는 동기 트리거(t_sync_*)와 큐 트리거(t_enq_*)를
-  # 둘 다 만드는데 정리는 t_sync_* 만 지우고 있었다. 큐 모드로 끝나면 t_enq_* 3개가
-  # 남았고, 바로 아래 검사가 "남은 트리거 3" 으로 잡아냈다 — 검사는 맞고 정리가 틀렸다.
+  # **t_enq_* も削除する。** 本スクリプトは同期トリガー(t_sync_*)とキュートリガー(t_enq_*)を
+  # 両方作るのに、後片付けは t_sync_* しか削除していなかった。キューモードで終わると t_enq_* 3 個が
+  # 残り、すぐ下の検査が「残ったトリガー 3」として捕まえた — 検査は正しく、後片付けが間違っていた。
   sql "DROP TRIGGER IF EXISTS t_sync_cust ON customer;
         DROP TRIGGER IF EXISTS t_sync_ord ON orders;
         DROP TRIGGER IF EXISTS t_sync_li ON lineitem;
@@ -602,11 +602,11 @@ else
         DROP TABLE IF EXISTS lineitem_denorm, denorm_queue, denorm_stat, orders_cust_bak;" >/dev/null 2>&1
   LT=$(sql "SELECT count(*) FROM pg_trigger WHERE tgname LIKE 't\\_sync%' OR tgname LIKE 't\\_enq%'")
   LR=$(sql "SELECT count(*) FROM lineitem WHERE l_linenumber >= 90")
-  echo "  트리거·실험 테이블·합성 행을 지우고 orders.o_custkey 를 되돌렸다."
-  echo "  남은 트리거 ${LT} / 합성 lineitem 행 ${LR}   (둘 다 0 이어야 한다)"
-  echo "  ※ customer.c_mktsegment 는 측정 중 바뀐 채다. 문서 실측과 맞추려면"
-  echo "    ./scripts/restore-lab.sh --force-tpch 로 재적재한다."
+  echo "  トリガー・実験テーブル・合成行を削除し、orders.o_custkey を戻した。"
+  echo "  残ったトリガー ${LT} / 合成 lineitem 行 ${LR}   (どちらも 0 であること)"
+  echo "  ※ customer.c_mktsegment は測定中に変わったままである。ドキュメントの実測と合わせるには"
+  echo "    ./scripts/restore-lab.sh --force-tpch で再ロードする。"
 fi
 
-# 여기까지 왔으면 본문의 정리가 끝났다 — EXIT 트랩이 같은 일을 다시 하지 않게 한다.
+# ここまで来たら本体の後片付けは終わっている — EXIT トラップが同じことを繰り返さないようにする。
 LAB_DONE=1

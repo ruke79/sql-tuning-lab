@@ -23,7 +23,7 @@ public class SeedService {
         this.tx = tx;
     }
 
-    /** 여러 케이스가 호출해도 한 번만 적재된다. */
+    /** 複数のケースから呼ばれても一度だけ投入される。 */
     public synchronized void ensureSeeded() {
         if (seeded) {
             return;

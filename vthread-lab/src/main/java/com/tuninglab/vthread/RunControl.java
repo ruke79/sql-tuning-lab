@@ -2,7 +2,7 @@ package com.tuninglab.vthread;
 
 import java.util.concurrent.atomic.LongAdder;
 
-/** 워커들이 공유하는 실행 상태: 워밍업/측정/정지 플래그와 오류 카운터. */
+/** ワーカー間で共有する実行状態: ウォームアップ/測定/停止フラグとエラーカウンター。 */
 final class RunControl {
 
     private volatile boolean measuring;

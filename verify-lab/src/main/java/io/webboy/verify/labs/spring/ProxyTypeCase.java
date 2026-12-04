@@ -33,12 +33,12 @@ public class ProxyTypeCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "JDK 동적 프록시와 CGLIB 프록시의 차이는 무엇이고 Spring Boot 는 무엇을 씁니까?";
+        return "JDK 動的プロキシと CGLIB プロキシの違いは何で、Spring Boot はどちらを使いますか？";
     }
 
     @Override
     public String claim() {
-        return "인터페이스가 있으면 JDK 프록시가 가능하지만, Spring Boot 는 proxyTargetClass=true 가 기본이라 CGLIB 를 쓴다";
+        return "インターフェースがあれば JDK プロキシも可能だが、Spring Boot は proxyTargetClass=true が既定なので CGLIB を使う";
     }
 
     @Override
@@ -55,17 +55,17 @@ public class ProxyTypeCase extends VerificationCase {
         cglibFactory.addAdvice(passThrough);
         Object cglibProxy = cglibFactory.getProxy();
 
-        evidence.fact("JDK 프록시 클래스", jdkProxy.getClass().getName());
-        evidence.fact("CGLIB 프록시 클래스", cglibProxy.getClass().getName());
-        evidence.fact("JDK 프록시가 GreeterImpl 타입인가", GreeterImpl.class.isInstance(jdkProxy));
-        evidence.fact("CGLIB 프록시가 GreeterImpl 타입인가", GreeterImpl.class.isInstance(cglibProxy));
+        evidence.fact("JDK プロキシのクラス", jdkProxy.getClass().getName());
+        evidence.fact("CGLIB プロキシのクラス", cglibProxy.getClass().getName());
+        evidence.fact("JDK プロキシは GreeterImpl 型か", GreeterImpl.class.isInstance(jdkProxy));
+        evidence.fact("CGLIB プロキシは GreeterImpl 型か", GreeterImpl.class.isInstance(cglibProxy));
 
-        evidence.expect("인터페이스만 지정하면 JDK 동적 프록시가 생성된다", AopUtils.isJdkDynamicProxy(jdkProxy));
-        evidence.expect("proxyTargetClass=true 면 CGLIB 프록시가 생성된다", AopUtils.isCglibProxy(cglibProxy));
-        evidence.expect("JDK 프록시는 구현 클래스로 캐스팅할 수 없다", !GreeterImpl.class.isInstance(jdkProxy));
-        evidence.expect("CGLIB 프록시는 구현 클래스의 서브클래스다", GreeterImpl.class.isInstance(cglibProxy));
+        evidence.expect("インターフェースだけを指定すると JDK 動的プロキシが生成される", AopUtils.isJdkDynamicProxy(jdkProxy));
+        evidence.expect("proxyTargetClass=true なら CGLIB プロキシが生成される", AopUtils.isCglibProxy(cglibProxy));
+        evidence.expect("JDK プロキシは実装クラスにキャストできない", !GreeterImpl.class.isInstance(jdkProxy));
+        evidence.expect("CGLIB プロキシは実装クラスのサブクラスだ", GreeterImpl.class.isInstance(cglibProxy));
 
-        evidence.note("Spring Boot 2.0 부터 spring.aop.proxy-target-class 기본값이 true 다.");
-        evidence.note("CGLIB 는 상속 기반이므로 final 클래스/final 메서드에는 어드바이스가 적용되지 않는다.");
+        evidence.note("Spring Boot 2.0 から spring.aop.proxy-target-class の既定値が true だ。");
+        evidence.note("CGLIB は継承ベースなので、final クラス/final メソッドにはアドバイスが適用されない。");
     }
 }

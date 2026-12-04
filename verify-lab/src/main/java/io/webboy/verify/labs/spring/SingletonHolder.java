@@ -14,12 +14,12 @@ public class SingletonHolder {
         this.provider = provider;
     }
 
-    /** 싱글턴 생성 시점에 한 번 주입된 인스턴스 — 매번 같다. */
+    /** シングルトン生成時に一度だけ注入されたインスタンス — 毎回同じ。 */
     public long injectedSerial() {
         return injectedOnce.serial();
     }
 
-    /** 호출할 때마다 새 프로토타입 인스턴스를 얻는다. */
+    /** 呼ぶたびに新しいプロトタイプインスタンスを得る。 */
     public long lookupSerial() {
         return provider.getObject().serial();
     }

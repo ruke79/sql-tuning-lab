@@ -16,15 +16,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 구분자 파일(.tbl/.dat/.csv)을 배치 INSERT로 적재한다.
- * - dbgen/dsdgen 이 만드는 라인 끝의 잉여 구분자('|')는 자동 제거
- * - MySQL은 JDBC URL에 rewriteBatchedStatements=true 필수 (multi-value insert로 재작성)
+ * 区切り文字ファイル(.tbl/.dat/.csv)をバッチ INSERT でロードする。
+ * - dbgen/dsdgen が作る行末の余分な区切り文字('|')は自動除去
+ * - MySQL は JDBC URL に rewriteBatchedStatements=true が必須 (multi-value insert に書き換え)
  *
- * 모든 필드는 파일에서 문자열로 읽으므로 드라이버에 형변환을 위임한다.
- * PostgreSQL은 setString()으로 넘기면 파라미터 타입이 varchar로 확정되어
- * integer/date 컬럼 INSERT가 "column is of type integer but expression is of type
- * character varying" 오류로 실패한다. 따라서 PG에서는 Types.OTHER로 바인딩하여
- * OID를 unspecified로 두고 서버가 대상 컬럼 타입을 추론하도록 한다.
+ * すべてのフィールドはファイルから文字列として読むので、型変換はドライバに委ねる。
+ * PostgreSQL は setString() で渡すとパラメータ型が varchar に確定し、
+ * integer/date カラムへの INSERT が "column is of type integer but expression is of type
+ * character varying" エラーで失敗する。そのため PG では Types.OTHER でバインドし
+ * OID を unspecified にして、サーバに対象カラムの型を推論させる。
  */
 public class DelimitedFileLoader {
 
@@ -77,7 +77,7 @@ public class DelimitedFileLoader {
     }
 
     private String[] split(String line, int columnCount) {
-        // dbgen 스타일: 라인 끝에 구분자가 하나 더 붙는다 → 제거
+        // dbgen スタイル: 行末に区切り文字がもう 1つ付く → 除去
         if (!line.isEmpty() && line.charAt(line.length() - 1) == delimiter) {
             line = line.substring(0, line.length() - 1);
         }
@@ -100,12 +100,12 @@ public class DelimitedFileLoader {
     private void setValue(PreparedStatement ps, int idx, String raw) throws SQLException {
         boolean isNull = raw == null || raw.isEmpty() || raw.equals("\\N");
         if (dialect == Dialect.POSTGRES) {
-            // Oid.UNSPECIFIED 로 바인딩 → 서버가 대상 컬럼 타입으로 캐스팅
+            // Oid.UNSPECIFIED でバインド → サーバが対象カラムの型にキャスト
             ps.setObject(idx, isNull ? null : raw, Types.OTHER);
         } else if (isNull) {
             ps.setNull(idx, Types.VARCHAR);
         } else {
-            ps.setString(idx, raw);   // MySQL은 문자열 → 숫자/날짜 암묵적 변환을 지원
+            ps.setString(idx, raw);   // MySQL は文字列 → 数値/日付の暗黙変換をサポート
         }
     }
 }

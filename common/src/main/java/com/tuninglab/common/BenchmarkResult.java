@@ -2,7 +2,7 @@ package com.tuninglab.common;
 
 import java.util.List;
 
-/** 단일 쿼리 벤치마크 결과 (밀리초 단위). */
+/** 単一クエリのベンチマーク結果 (ミリ秒単位)。 */
 public record BenchmarkResult(
         String name,
         int iterations,

@@ -5,27 +5,27 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 실행할 케이스를 골라 준다 — "전부 돌리지 않고 하나만 확인하고 싶다"를 위한 장치.
+ * 実行するケースを選ぶ — 「全部は回さず 1つだけ確認したい」ための仕組み。
  *
- * <p>표현식은 쉼표로 구분한 목록이며 각 항목은 셋 중 하나로 해석된다.
+ * <p>式はカンマ区切りのリストで、各項目は次の 3つのいずれかとして解釈される。
  *
  * <ul>
- *   <li>정확한 케이스 id — {@code DB-14}</li>
- *   <li>id 접두사 — {@code SEC} 이면 {@code SEC-01}~{@code SEC-05} 전부</li>
- *   <li>분류 이름 — {@code observability} 면 그 분류 전체</li>
+ *   <li>正確なケース id — {@code DB-14}</li>
+ *   <li>id の接頭辞 — {@code SEC} なら {@code SEC-01}~{@code SEC-05} すべて</li>
+ *   <li>分類名 — {@code observability} ならその分類全体</li>
  * </ul>
  *
- * <p>대소문자는 구분하지 않는다. 아무것도 지정하지 않으면 전부 실행한다.
+ * <p>大文字小文字は区別しない。何も指定しなければすべて実行する。
  */
 public final class CaseFilter {
 
-    /** 테스트 JVM 에 넘기는 시스템 프로퍼티 이름. */
+    /** テスト JVM に渡すシステムプロパティ名。 */
     public static final String PROPERTY = "verify.only";
 
     private CaseFilter() {
     }
 
-    /** {@link #PROPERTY} 값을 읽어 케이스를 고른다. */
+    /** {@link #PROPERTY} の値を読んでケースを選ぶ。 */
     public static List<VerificationCase> select(VerificationRegistry registry) {
         return select(registry, System.getProperty(PROPERTY));
     }
@@ -48,9 +48,9 @@ public final class CaseFilter {
                 .toList();
         if (matched.isEmpty()) {
             throw new IllegalArgumentException("-D" + PROPERTY + "=" + expression
-                    + " 에 해당하는 케이스가 없다. 쓸 수 있는 id: "
+                    + " に該当するケースがない。使える id: "
                     + registry.all().stream().map(VerificationCase::id).toList()
-                    + " / 분류: " + registry.categories());
+                    + " / 分類: " + registry.categories());
         }
         return matched;
     }

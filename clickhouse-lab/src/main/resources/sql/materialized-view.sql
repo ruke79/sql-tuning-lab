@@ -1,5 +1,5 @@
--- Materialized View 실험: 일별/리포별 이벤트 집계를 MV로 사전 집계
--- run 명령의 mv_daily_repo_stats vs q02_daily_events 원본 쿼리 시간을 비교한다.
+-- Materialized View 実験: 日別/リポジトリ別のイベント集計を MV で事前集計
+-- run コマンドの mv_daily_repo_stats と q02_daily_events 元クエリの時間を比較する。
 
 DROP TABLE IF EXISTS gharchive.daily_repo_stats;
 DROP VIEW IF EXISTS gharchive.daily_repo_stats_mv;
@@ -23,7 +23,7 @@ AS SELECT
 FROM gharchive.github_events
 GROUP BY day, repo_name, event_type;
 
--- 기존 데이터 백필
+-- 既存データのバックフィル
 INSERT INTO gharchive.daily_repo_stats
 SELECT toDate(created_at), repo_name, event_type, count()
 FROM gharchive.github_events

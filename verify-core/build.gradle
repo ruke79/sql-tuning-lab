@@ -1,6 +1,6 @@
-// 검증 프레임워크 (problem-solving 레포에서 이식).
-// 케이스 1개 = 면접 질문 1개 = VerificationCase 빈 1개.
-// 이 모듈은 어떤 인프라에도 붙지 않는다 — 붙는 쪽(verify-lab)이 결정한다.
+// 検証フレームワーク (problem-solving リポジトリから移植)。
+// ケース 1つ = 面接の質問 1つ = VerificationCase の Bean 1つ。
+// このモジュールはどのインフラにも依存しない — 利用する側(verify-lab)が決める。
 plugins {
     id 'java-library'
 }

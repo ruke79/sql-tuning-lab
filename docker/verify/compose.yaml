@@ -1,11 +1,11 @@
-# verify-lab 전용 인프라: PostgreSQL 16 + Grafana.
+# verify-lab 専用インフラ: PostgreSQL 16 + Grafana。
 #
 #   docker compose -f docker/verify/compose.yaml up -d
-#   ./gradlew :verify-lab:test            # 51건 실행 → verify_result 적재
-#   http://localhost:3000                 # Grafana (admin / admin) → "Verification Lab" 대시보드
+#   ./gradlew :verify-lab:test            # 51 件実行 → verify_result に格納
+#   http://localhost:3000                 # Grafana (admin / admin) → "Verification Lab" ダッシュボード
 #
-# 이미 로컬 PostgreSQL 을 쓰고 있다면 postgres 서비스는 빼고 grafana 만 띄워도 된다 —
-# 그때는 GF_DS_HOST 를 host.docker.internal 로 준다:
+# 既にローカルの PostgreSQL を使っているなら postgres サービスは外して grafana だけ起動してもよい —
+# その場合は GF_DS_HOST に host.docker.internal を渡す:
 #   GF_DS_HOST=host.docker.internal docker compose -f docker/verify/compose.yaml up -d grafana
 services:
   postgres:
@@ -20,23 +20,23 @@ services:
     command:
       - "postgres"
       - "-c"
-      - "max_connections=200"     # DB-06(풀 진단)이 커넥션 20개를 동시에 잡는다
+      - "max_connections=200"     # DB-06(プール診断)がコネクションを 20 本同時に掴む
       - "-c"
-      - "wal_level=logical"       # DB-10(CDC) 논리 디코딩
+      - "wal_level=logical"       # DB-10(CDC) 論理デコーディング
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U verifylab -d verifylab"]
       interval: 3s
       timeout: 3s
       retries: 10
 
-  # verify-lab-kafka 용 브로커 (KRaft 단일 노드, ZooKeeper 없음).
-  # Docker 없이 띄우려면 scripts/verify/kafka-local.sh 를 쓴다.
+  # verify-lab-kafka 用ブローカー (KRaft 単一ノード、ZooKeeper なし)。
+  # Docker なしで起動するなら scripts/verify/kafka-local.sh を使う。
   kafka:
     image: apache/kafka:3.9.0
     container_name: verifylab-kafka
     ports:
-      # 클라이언트는 첫 접속 뒤 브로커가 알려 주는 advertised 주소로 다시 접속하므로
-      # 호스트 포트와 advertised 포트가 같아야 한다 — 그래서 이 포트만은 고정한다.
+      # クライアントは初回接続の後、ブローカーが通知する advertised アドレスへ再接続するので
+      # ホストポートと advertised ポートが同じでなければならない — だからこのポートだけは固定する。
       - "127.0.0.1:${KAFKA_PORT:-9092}:19092"
     environment:
       KAFKA_NODE_ID: 1
@@ -65,11 +65,11 @@ services:
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin
-      # 대시보드가 읽을 PG. 로컬 인스턴스를 쓰면 host.docker.internal 로 덮어쓴다.
+      # ダッシュボードが読む PG。ローカルインスタンスを使うなら host.docker.internal で上書きする。
       GF_DS_HOST: ${GF_DS_HOST:-postgres}
       GF_DS_PORT: ${GF_DS_PORT:-5432}
     extra_hosts:
-      - "host.docker.internal:host-gateway"   # 리눅스에서도 로컬 PG 접근 가능하게
+      - "host.docker.internal:host-gateway"   # Linux でもローカル PG にアクセスできるように
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro

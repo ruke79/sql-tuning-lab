@@ -1,5 +1,5 @@
--- 특정 리포의 시간대별 활동 (repo_name 필터: ORDER BY 2번째 컬럼)
--- 튜닝 포인트: github_events vs github_events_by_time 테이블에서 각각 실행해 비교
+-- 特定リポジトリの時間帯別アクティビティ (repo_name フィルタ: ORDER BY の 2番目のカラム)
+-- チューニングポイント: github_events と github_events_by_time の各テーブルで実行して比較
 select toStartOfHour(created_at) as hour, event_type, count() as cnt
 from gharchive.github_events
 where repo_name in (

@@ -1,5 +1,5 @@
--- Q9: Product Type Profit Measure (6-way join + LIKE + 인라인 뷰)
--- 튜닝 포인트: LIKE '%...%'는 인덱스 불가 → 스캔 비용, 대량 조인의 메모리 사용
+-- Q9: Product Type Profit Measure (6-way join + LIKE + インラインビュー)
+-- チューニングポイント: LIKE '%...%' はインデックス不可 → スキャンコスト、大量結合のメモリ使用
 select
     nation,
     o_year,

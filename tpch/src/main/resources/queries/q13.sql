@@ -1,5 +1,5 @@
--- Q13: Customer Distribution (LEFT OUTER JOIN + 이중 집계)
--- 튜닝 포인트: outer join 조건의 NOT LIKE 필터 위치, HashAgg 메모리
+-- Q13: Customer Distribution (LEFT OUTER JOIN + 二重集計)
+-- チューニングポイント: outer join 条件の NOT LIKE フィルタの位置、HashAgg のメモリ
 select
     c_count,
     count(*) as custdist

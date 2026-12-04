@@ -50,7 +50,7 @@ public class VerifyAutoConfiguration {
             String reportPath = properties.getReportPath();
             if (reportPath != null && !reportPath.isBlank()) {
                 Path written = VerificationReport.write(results, Path.of(reportPath));
-                log.info("검증 리포트 저장: {}", written.toAbsolutePath());
+                log.info("検証レポートを保存: {}", written.toAbsolutePath());
             }
         };
     }

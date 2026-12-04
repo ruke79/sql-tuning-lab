@@ -1,42 +1,42 @@
 #!/usr/bin/env bash
-# §T-8 후반: **인덱스는 공짜가 아니다** — 조회 이득과 맞바꾼 쓰기 비용을 잰다.
+# §T-8 後半: **インデックスはタダではない** — 照会の利得と引き換えにした書き込みコストを測る。
 #
-# §T-8 본편은 결합 인덱스가 조인 방식의 판정을 뒤집는 것(500,750 → 349,914 buffers)까지 갔다.
-# 그 이득의 청구서가 이 실습이다. 매핑 문서 §T-8 후반에 절차만 적혀 있고 수치가 비어 있었다.
+# §T-8 本編は複合インデックスが結合方式の判定を覆すところ(500,750 → 349,914 buffers)まで行った。
+# その利得の請求書がこの実習だ。マッピングドキュメント §T-8 後半には手順だけが書かれ、数値が空いていた。
 #
-# 다만 "인덱스를 늘리면 TPS 가 떨어진다"는 결론은 절반만 맞다. 이 실습은 그보다 정확한 것을 잰다 —
-# **어떤 인덱스가 떨어뜨리는가.**
+# ただし「インデックスを増やすと TPS が落ちる」という結論は半分しか正しくない。この実習はそれより正確なものを測る —
+# **どのインデックスが落とすのか。**
 #
-#   PostgreSQL 의 HOT(Heap Only Tuple): UPDATE 가 **인덱스에 들어 있는 컬럼을 하나도 안 건드리고**
-#   같은 페이지에 새 버전을 놓을 수 있으면, 인덱스를 갱신하지 않는다.
-#   pgbench 의 tpcb-like 는 pgbench_accounts 의 abalance 만 UPDATE 한다. 그러므로:
-#     · (filler) 인덱스   — 갱신 안 되는 컬럼. HOT 을 깨지 않는다.
-#     · (abalance) 인덱스 — 갱신되는 컬럼. **HOT 이 깨진다.**
-#   그리고 한 번 깨지면 **그 행의 모든 인덱스**가 새 엔트리를 받아야 한다.
-#   → 인덱스 개수가 아니라 "갱신 컬럼을 담았는가"가 먼저다. 개수는 그다음 문제다.
+#   PostgreSQL の HOT(Heap Only Tuple): UPDATE が**インデックスに含まれるカラムを一つも触らず**
+#   同じページに新しいバージョンを置ければ、インデックスを更新しない。
+#   pgbench の tpcb-like は pgbench_accounts の abalance だけを UPDATE する。したがって:
+#     · (filler) インデックス   — 更新されないカラム。HOT を壊さない。
+#     · (abalance) インデックス — 更新されるカラム。**HOT が壊れる。**
+#   そして一度壊れると**その行のすべてのインデックス**が新しいエントリを受け取らなければならない。
+#   → インデックスの個数ではなく「更新カラムを含んでいるか」が先だ。個数はその次の問題だ。
 #
-# 재는 것: TPS / HOT 비율 / 트랜잭션당 WAL 바이트 / 인덱스 크기.
-#   WAL 을 같이 재는 이유: TPS 하락은 결과고, HOT 이 깨져 **인덱스 갱신이 WAL 에 실리는 것**이
-#   원인이다. 원인 지표가 같이 움직이는 걸 봐야 인과를 주장할 수 있다(§T-0).
+# 測るもの: TPS / HOT 比率 / トランザクションあたりの WAL バイト / インデックスサイズ。
+#   WAL も一緒に測る理由: TPS の低下は結果であり、HOT が壊れて**インデックス更新が WAL に載ること**が
+#   原因だ。原因指標が一緒に動くのを見てこそ因果を主張できる(§T-0)。
 #
-# 사용법:
-#   ./t8-dml-cost.sh              # 전부 (scale=10 에서 약 20분 — 대부분이 VACUUM FULL 이다)
-#   ROUNDS=3 ./t8-dml-cost.sh     # 라운드 수(기본 2). 라운드마다 조건을 **교차**한다
-#   SECS=20   ./t8-dml-cost.sh    # 조건당 부하 시간(기본 45초 — 아래 이유로 짧으면 안 된다)
+# 使い方:
+#   ./t8-dml-cost.sh              # 全部 (scale=10 で約 20分 — 大半が VACUUM FULL だ)
+#   ROUNDS=3 ./t8-dml-cost.sh     # ラウンド数(デフォルト 2)。ラウンドごとに条件を**交互に**回す
+#   SECS=20   ./t8-dml-cost.sh    # 条件あたりの負荷時間(デフォルト 45秒 — 下の理由で短くしてはいけない)
 #   CLIENTS=8 ./t8-dml-cost.sh
-#   ONLY=2 ./t8-dml-cost.sh       # ②(fillfactor) 절만
+#   ONLY=2 ./t8-dml-cost.sh       # ②(fillfactor) 節のみ
 #
-#   ①은 '어떤 인덱스가 깨뜨리는가', ②는 'HOT 의 다른 전제(빈자리)',
-#   ③은 '그 비용이 언제 TPS 로 나타나는가' 다. ③이 이 실습의 결론을 정한다.
+#   ①は「どのインデックスが壊すか」、②は「HOT のもう一つの前提(空き領域)」、
+#   ③は「そのコストがいつ TPS に現れるか」だ。③がこの実習の結論を決める。
 #
-# 선행 조건: pgbench 바이너리. pgbench_lab DB 가 없으면 만들고 -s 10 으로 적재한다.
+# 前提条件: pgbench バイナリ。pgbench_lab DB がなければ作って -s 10 でロードする。
 set -uo pipefail
 
 ROUNDS="${ROUNDS:-2}"
-# 기본 45초 — 12초로는 이 실습이 성립하지 않는다. 페이지당 갱신이 5회를 넘어야
-# FPI 몫이 내려가고 'FPI 제외' 열이 신호를 담는다. 실측(scale=10):
-#   SECS=6  (페이지당 0.88회): FPI제외 319 → 403 → 377 → 481 B  ← ②가 ③보다 크다(이야기가 거꾸로)
-#   SECS=45 (페이지당 9.2회) : FPI제외 401 → 417 → 571 → 800 B  ← 단조 증가, 의도한 모양
+# デフォルト 45秒 — 12秒ではこの実習が成り立たない。ページあたりの更新が 5回を超えないと
+# FPI の比率が下がらず「FPI 除外」列が信号を含まない。実測(scale=10):
+#   SECS=6  (ページあたり 0.88回): FPI除外 319 → 403 → 377 → 481 B  ← ②が③より大きい(話が逆)
+#   SECS=45 (ページあたり 9.2回) : FPI除外 401 → 417 → 571 → 800 B  ← 単調増加、意図した形
 SECS="${SECS:-45}"
 CLIENTS="${CLIENTS:-8}"
 JOBS="${JOBS:-4}"
@@ -49,17 +49,17 @@ PGUSER_="${PGUSER:-tuner}"
 DB=pgbench_lab
 
 want() { case "$ONLY" in *"$1"*) return 0;; *) return 1;; esac; }
-# 두 비율이 '사실상 같은가' — 절대차 2%p 안이면 같다고 본다.
-# (HOT 비율은 0.1 과 0.2 처럼 작은 값도, 68 과 70 처럼 큰 값도 오므로 상대비는 안 맞는다.)
+# 二つの比率が「事実上同じか」 — 絶対差 2%p 以内なら同じとみなす。
+# (HOT 比率は 0.1 と 0.2 のような小さい値も、68 と 70 のような大きい値も来るので相対比は合わない。)
 near2() { [ -n "${1:-}" ] && [ -n "${2:-}" ] && [ "$1" != "?" ] && [ "$2" != "?" ] && \
           awk -v a="$1" -v b="$2" 'BEGIN{d=a-b; if(d<0)d=-d; exit !(d<=2)}'; }
 
-# pgbench 는 컨테이너 경로에서도 쓸 수 있다(postgres 이미지에 들어 있다) — 아래 pg_precheck 이 본다.
-# 클라이언트가 호스트에 있을 수도, 컨테이너 안에만 있을 수도 있다. 없다고 그냥 두면
-# psql 호출이 전부 빈 값을 돌려주고, 그 빈 값이 **다른 진단으로 둔갑한다** —
-# 실제로 "psql: command not found" 뒤에 "lineitem 에 인덱스가 없습니다"가 찍혀,
-# 사용자가 멀쩡한 DB 에 index 를 다시 돌렸다. 그래서 여기서 갈라 두고,
-# 아래 pg_precheck 이 '클라이언트 없음'과 '접속 불가'와 '인덱스 없음'을 구분해 말한다.
+# pgbench はコンテナ経路でも使える(postgres イメージに入っている) — 下の pg_precheck が見る。
+# クライアントはホストにあることも、コンテナ内にだけあることもある。ないまま放っておくと
+# psql 呼び出しが全部空値を返し、その空値が**別の診断に化ける** —
+# 実際 "psql: command not found" の後に「lineitem にインデックスがありません」が出て、
+# ユーザーが無事な DB に index を回し直した。だからここで分岐しておき、
+# 下の pg_precheck が「クライアントなし」と「接続不可」と「インデックスなし」を区別して伝える。
 CONTAINER="${CONTAINER:-tuninglab-postgres}"
 if command -v psql >/dev/null 2>&1; then
   PG_VIA=host
@@ -73,27 +73,27 @@ else
   q()  { docker exec -i -e PGPASSWORD=tuner -e PGOPTIONS="${PGOPTIONS:-}" "$CONTAINER" psql -U "$PGUSER_" -d "$DB" -X -q -tAc "$1" 2>&1; }
   PGBENCH(){ docker exec -i -e PGPASSWORD=tuner -e PGOPTIONS="${PGOPTIONS:-}" "$CONTAINER" pgbench -U "$PGUSER_" "$@"; }
 fi
-# 진단을 섞지 않는다 — 원인마다 다른 문장을 준다.
+# 診断を混ぜない — 原因ごとに別の文を出す。
 pg_precheck() {
   if [ "$PG_VIA" = docker ] && ! command -v docker >/dev/null 2>&1; then
-    echo "  [중단] psql 도 docker 도 없습니다. 둘 중 하나:"
+    echo "  [中断] psql も docker もありません。どちらか一つ:"
     echo "         sudo apt install postgresql-client"
     echo "         docker compose -f docker/docker-compose.yml up -d postgres"
     exit 1
   fi
-  # 이 시점에 sql() 은 아직 정의 전일 수 있다(스크립트마다 순서가 다르다).
-  # 정의돼 있는 쪽을 골라 직접 찔러 본다.
+  # この時点で sql() はまだ定義前のことがある(スクリプトごとに順序が違う)。
+  # 定義されているほうを選んで直接叩いてみる。
   local ok=""
   if declare -f PSQL >/dev/null 2>&1; then ok=$(PSQL -tAc "SELECT 1" 2>/dev/null)
   elif declare -f q >/dev/null 2>&1;    then ok=$(q "SELECT 1" 2>/dev/null); fi
   if ! printf %s "$ok" | grep -q 1; then
-    echo "  [중단] PostgreSQL 에 접속할 수 없습니다 (경로: $PG_VIA)."
-    [ "$PG_VIA" = docker ] && echo "         docker start $CONTAINER   # 컨테이너 이름이 다르면 CONTAINER=... 로 준다"
+    echo "  [中断] PostgreSQL に接続できません (経路: $PG_VIA)。"
+    [ "$PG_VIA" = docker ] && echo "         docker start $CONTAINER   # コンテナ名が違うなら CONTAINER=... で与える"
     echo "         ./scripts/restore-lab.sh --check"
     exit 1
   fi
 }
-# 컨테이너 경로에서는 -f 로 줄 파일이 **컨테이너 안에** 있어야 한다. 경로를 바꿔 준다.
+# コンテナ経路では -f で渡すファイルが**コンテナ内に**なければならない。パスを置き換える。
 pg_stage() {
   if [ "$PG_VIA" = host ]; then printf %s "$1"; return; fi
   docker cp "$1" "$CONTAINER:/tmp/$(basename "$1")" >/dev/null 2>&1
@@ -101,82 +101,82 @@ pg_stage() {
 }
 pg_precheck
 
-# 준비 단계용 — 실패를 삼키지 않는다. 조용히 안 돈 준비 단계는 측정을 통째로 무의미하게 만든다.
-qx() { local o; o=$(q "$1"); case "$o" in *ERROR*) echo "  [중단] 준비 단계 실패: $1"; echo "         $o"; exit 1;; esac; }
-# postgres DB 로 붙는 별도 헬퍼도 래퍼를 타야 한다 — 여기만 직접 부르면 클라이언트가
-# 없는 환경에서 조용히 빈 값을 돌려준다.
+# 準備段階用 — 失敗を握りつぶさない。黙って回らなかった準備段階は測定を丸ごと無意味にする。
+qx() { local o; o=$(q "$1"); case "$o" in *ERROR*) echo "  [中断] 準備段階の失敗: $1"; echo "         $o"; exit 1;; esac; }
+# postgres DB に接続する別ヘルパーもラッパーを通す必要がある — ここだけ直接呼ぶとクライアントが
+# ない環境で黙って空値を返す。
 if [ "$PG_VIA" = host ]; then
   qp() { psql -h "$PGHOST_" -p "$PGPORT_" -U "$PGUSER_" -d postgres -X -q -tAc "$1" 2>&1; }
 else
   qp() { docker exec -i -e PGPASSWORD=tuner "$CONTAINER" psql -U "$PGUSER_" -d postgres -X -q -tAc "$1" 2>&1; }
 fi
 
-# 준비 — 없으면 만든다. 있으면 건드리지 않는다.
+# 準備 — なければ作る。あれば触らない。
 if [ "$(qp "SELECT count(*) FROM pg_database WHERE datname='$DB'")" != "1" ]; then
-  echo "pgbench_lab 을 만든다 (-s $SCALE)"
+  echo "pgbench_lab を作る (-s $SCALE)"
   qp "CREATE DATABASE $DB OWNER $PGUSER_" >/dev/null
 fi
 NACC=$(q "SELECT count(*) FROM pgbench_accounts" 2>/dev/null)
 case "$NACC" in ''|*[!0-9]*) NACC=0;; esac
 if [ "$NACC" -lt 1000 ]; then
-  echo "pgbench_accounts 를 적재한다 (-s $SCALE, 약 3초)"
+  echo "pgbench_accounts をロードする (-s $SCALE, 約 3秒)"
   PGBENCH -i -s "$SCALE" -q "$DB" 2>&1 | tail -1
   NACC=$(q "SELECT count(*) FROM pgbench_accounts")
 fi
 
-# ── 규모 가드 ─────────────────────────────────────────────────────────
-# **이 스크립트의 비용은 벤치마크가 아니라 VACUUM FULL 이 정한다.**
-# measure() 가 매번 테이블을 통째로 다시 쓴다(fillfactor 를 적용하려면 재작성이 필요하다).
-# 호출 횟수는 ① ROUNDS×4 + ② ROUNDS×3 + ③ ROUNDS×4×2 = ROUNDS×15 이다.
-# ROUNDS=2 면 30회. 테이블이 크면 이게 그대로 시간이 된다.
+# ── 規模ガード ─────────────────────────────────────────────────────────
+# **このスクリプトのコストはベンチマークではなく VACUUM FULL が決める。**
+# measure() が毎回テーブルを丸ごと書き直す(fillfactor を適用するには再書き込みが必要だ)。
+# 呼び出し回数は ① ROUNDS×4 + ② ROUNDS×3 + ③ ROUNDS×4×2 = ROUNDS×15 だ。
+# ROUNDS=2 なら 30回。テーブルが大きければこれがそのまま時間になる。
 #
-# 재작성 속도는 장비마다 3배쯤 차이 난다. 두 실측을 갖고 있다:
+# 再書き込み速度は機械によって 3倍ほど違う。二つの実測を持っている:
 #   · 152MB(scale=10) / 2,457ms                        →  61 MB/s
-#   · 약 30GB(scale=2000) / 167초 (pg_stat_statements) → 180 MB/s
-# 그래서 하나의 숫자가 아니라 **범위**로 말한다. 한 값만 찍으면 틀린 숫자를 찍게 된다.
+#   · 約 30GB(scale=2000) / 167秒 (pg_stat_statements) → 180 MB/s
+# だから一つの数字ではなく**範囲**で伝える。一つの値だけを出すと間違った数字を出すことになる。
 #
-# 그리고 VACUUM FULL 이 measure() 의 전부는 아니다 — scale=2000 실행에서 회당 약 8.5분 중
-# VACUUM FULL 이 2.8분(약 40%)이었고 나머지는 인덱스 빌드·벤치마크·ANALYZE 다.
-# 아래 추정은 VACUUM FULL 몫만 잡으므로 **하한**으로 읽어야 한다.
-VF_FAST=180                                 # MB/s, 빠른 장비
-VF_RATE=60                                  # MB/s, 느린 장비 (상한 시간 계산용)
+# そして VACUUM FULL が measure() のすべてではない — scale=2000 の実行で 1回あたり約 8.5分のうち
+# VACUUM FULL が 2.8分(約 40%)で、残りはインデックス構築・ベンチマーク・ANALYZE だ。
+# 下の推定は VACUUM FULL の分だけを見積もるので**下限**として読むこと。
+VF_FAST=180                                 # MB/s, 速い機械
+VF_RATE=60                                  # MB/s, 遅い機械 (上限時間の計算用)
 NPER=0
-want 1 && NPER=$(( NPER + 4 ))      # ① 조건 4개
-want 2 && NPER=$(( NPER + 3 ))      # ② fillfactor 3개
-want 3 && NPER=$(( NPER + 8 ))      # ③ 클라이언트 4단계 × 조건 2개
+want 1 && NPER=$(( NPER + 4 ))      # ① 条件 4個
+want 2 && NPER=$(( NPER + 3 ))      # ② fillfactor 3個
+want 3 && NPER=$(( NPER + 8 ))      # ③ クライアント 4段階 × 条件 2個
 NMEAS=$(( ROUNDS * NPER ))
 TOTMB=$(q "SELECT round(pg_total_relation_size('pgbench_accounts')/1048576.0)" 2>/dev/null)
 case "$TOTMB" in ''|*[!0-9]*) TOTMB=0;; esac
 if [ "$TOTMB" -gt 0 ] && [ "${NMEAS:-0}" -gt 0 ]; then
-  EST=$(( TOTMB * NMEAS / VF_RATE ))        # 초 (느린 장비 기준)
-  ESTF=$(( TOTMB * NMEAS / VF_FAST ))       # 초 (빠른 장비 기준)
+  EST=$(( TOTMB * NMEAS / VF_RATE ))        # 秒 (遅い機械基準)
+  ESTF=$(( TOTMB * NMEAS / VF_FAST ))       # 秒 (速い機械基準)
   if [ "$EST" -gt 1800 ] && [ "${FORCE:-0}" != "1" ]; then
-    echo "  [중단] pgbench_accounts 가 ${TOTMB}MB 다(행 ${NACC})."
-    echo "         이 스크립트는 measure() 마다 **VACUUM FULL** 로 테이블을 통째로 다시 쓴다."
-    echo "         지금 설정(ROUNDS=$ROUNDS, ONLY=$ONLY)이면 **${NMEAS}회** 재작성한다."
-    echo "         재작성만 **약 $(( ESTF / 60 ))~$(( EST / 60 ))분** 이다(장비의 쓰기 속도 180~60MB/s 실측 범위)."
-    echo "         이건 **하한**이다 — 실측에서 VACUUM FULL 은 measure() 시간의 약 40% 였고,"
-    echo "         나머지는 인덱스 빌드·벤치마크(${SECS}초×${NMEAS})·ANALYZE 다."
+    echo "  [中断] pgbench_accounts が ${TOTMB}MB ある(行 ${NACC})。"
+    echo "         このスクリプトは measure() ごとに **VACUUM FULL** でテーブルを丸ごと書き直す。"
+    echo "         今の設定(ROUNDS=$ROUNDS, ONLY=$ONLY)だと **${NMEAS}回** 書き直す。"
+    echo "         書き直しだけで **約 $(( ESTF / 60 ))~$(( EST / 60 ))分** かかる(機械の書き込み速度 180~60MB/s の実測範囲)。"
+    echo "         これは**下限**だ — 実測で VACUUM FULL は measure() 時間の約 40% で、"
+    echo "         残りはインデックス構築・ベンチマーク(${SECS}秒×${NMEAS})・ANALYZE だ。"
     echo
-    echo "         그리고 이 규모에서는 **측정 자체가 무너진다.** 결정하는 값은"
-    echo "         **페이지당 갱신 횟수 = tps × SECS ÷ 힙 페이지 수** 다."
-    echo "         여기서는 힙만 $(( TOTMB * 8 / 10 ))MB 가 넘으니 페이지가 수백만 장이고,"
-    echo "         ${SECS}초 부하로는 페이지당 1회에 한참 못 미친다. 그러면"
-    echo "           · 모든 변경이 그 페이지의 첫 변경이라 WAL 이 거의 전부 FPI 가 되고"
-    echo "             ('FPI 제외' 열이 큰 두 수의 차가 되어 음수까지 나온다)"
-    echo "           · 페이지에 죽은 튜플 자리가 안 생겨 HOT 도 0% 근처로 죽는다"
-    echo "         실측: scale=10 에서 페이지당 0.88회 → HOT 42.0% / FPI 몫 94.8%,"
-    echo "               페이지당 6.6회 → HOT 89.1% / FPI 몫 71.8%."
+    echo "         しかもこの規模では**測定そのものが崩れる。** 決め手になる値は"
+    echo "         **ページあたりの更新回数 = tps × SECS ÷ ヒープページ数** だ。"
+    echo "         ここではヒープだけで $(( TOTMB * 8 / 10 ))MB を超えるのでページが数百万枚あり、"
+    echo "         ${SECS}秒の負荷ではページあたり 1回にまったく届かない。すると"
+    echo "           · すべての変更がそのページの最初の変更になり WAL がほぼ全部 FPI になり"
+    echo "             (「FPI 除外」列が大きな二数の差になり負数まで出る)"
+    echo "           · ページに死んだタプルの空きができず HOT も 0% 付近まで落ちる"
+    echo "         実測: scale=10 でページあたり 0.88回 → HOT 42.0% / FPI 比率 94.8%、"
+    echo "               ページあたり 6.6回 → HOT 89.1% / FPI 比率 71.8%。"
     echo
-    echo "         작은 규모에서 재라 — 이 실습이 보이려는 것(HOT, fillfactor, WAL)은"
-    echo "         규모가 아니라 **갱신 컬럼과 페이지 여유**가 정한다:"
-    echo "           dropdb pgbench_lab && SCALE=10 $0      # 100만 행 (SECS 기본 45초)"
-    echo "         지금 규모 그대로 강행하려면: FORCE=1 $0"
+    echo "         小さい規模で測ること — この実習が見せようとしているもの(HOT, fillfactor, WAL)は"
+    echo "         規模ではなく**更新カラムとページの余裕**が決める:"
+    echo "           dropdb pgbench_lab && SCALE=10 $0      # 100万行 (SECS デフォルト 45秒)"
+    echo "         今の規模のまま強行するなら: FORCE=1 $0"
     exit 1
   fi
 fi
 
-# 실험용 인덱스만 지운다(기본키는 남긴다).
+# 実験用インデックスだけを消す(主キーは残す)。
 clean_idx() {
   for i in $(q "SELECT indexname FROM pg_indexes
                  WHERE tablename='pgbench_accounts' AND indexname LIKE 'x_%'"); do
@@ -197,42 +197,42 @@ trap cleanup EXIT
 idx_size() { q "SELECT pg_size_pretty(coalesce(sum(pg_relation_size(indexrelid)),0))
                  FROM pg_stat_user_indexes WHERE relname='pgbench_accounts'"; }
 
-# 한 조건 1회 측정.
-# 조건 사이에 VACUUM FULL 을 돌려 **앞 조건이 남긴 부풀음을 물려주지 않는다** —
-# 안 그러면 뒤에 오는 조건이 불리해져서, 그 차이를 인덱스 탓으로 착각한다(§T-0 원칙 6).
+# 一条件 1回の測定。
+# 条件の間に VACUUM FULL を回して**前の条件が残した膨張を引き継がない** —
+# そうしないと後に来る条件が不利になり、その差をインデックスのせいと取り違える(§T-0 原則 6)。
 measure() {
-  # VACUUM 은 **혼자 보내야 한다.** 다른 문장과 한 -c 에 묶으면 psql 이 암묵적 트랜잭션으로
-  # 감싸서 "VACUUM cannot run inside a transaction block" 으로 거부된다 —
-  # 그런데 >/dev/null 로 삼키면 조용히 안 돌고, 앞 조건의 부풀음이 뒤 조건에 그대로 넘어간다.
-  # (이 스크립트를 처음 돌렸을 때 실제로 그랬다. 그래서 qx 로 실패를 드러낸다.)
+  # VACUUM は**単独で送る必要がある。** 他の文と一つの -c にまとめると psql が暗黙のトランザクションで
+  # 包むので "VACUUM cannot run inside a transaction block" で拒否される —
+  # ところが >/dev/null で握りつぶすと黙って回らず、前の条件の膨張が後の条件にそのまま渡る。
+  # (このスクリプトを最初に回したとき実際にそうなった。だから qx で失敗を表に出す。)
   qx "TRUNCATE pgbench_history"
   qx "VACUUM FULL pgbench_accounts"
   qx "ANALYZE pgbench_accounts"
-  # **체크포인트를 고정한다.** 체크포인트 직후 각 페이지의 첫 변경은 전체 페이지 이미지(FPI)를
-  # WAL 에 통째로 싣는다(8KB). 체크포인트가 측정 구간 안에 걸리느냐 마느냐로 UPDATE 당 WAL 이
-  # 6배까지 흔들린다 — 처음 재 보고 ②가 3037B, 다시 재니 432B 가 나와서 알았다.
-  # 여기서 한 번 돌려 모든 조건이 같은 지점에서 출발하게 하고, FPI 를 따로 보고한다.
+  # **チェックポイントを固定する。** チェックポイント直後の各ページの最初の変更はフルページイメージ(FPI)を
+  # WAL に丸ごと載せる(8KB)。チェックポイントが測定区間内にかかるかどうかで UPDATE あたりの WAL が
+  # 6倍まで揺れる — 最初に測ったら ②が 3037B、測り直したら 432B が出て気づいた。
+  # ここで一度回してすべての条件が同じ地点から出発するようにし、FPI を別に報告する。
   qx "CHECKPOINT"
   q "SELECT pg_stat_reset_single_table_counters('pgbench_accounts'::regclass)" >/dev/null
   q "SELECT pg_stat_reset_shared('wal')" >/dev/null
   local tps
   tps=$(PGBENCH -c "$CLIENTS" -j "$JOBS" -T "$SECS" "$DB" 2>&1 \
         | grep -oE "tps = [0-9.]+" | head -1 | grep -oE "[0-9.]+")
-  # tps|HOT비율|UPDATE당 WAL 전체|그중 FPI 를 뺀 레코드 몫
+  # tps|HOT比率|UPDATEあたりの WAL 全体|そのうち FPI を除いたレコード分
   #
-  # FPI(전체 페이지 이미지)를 왜 빼는가 — 체크포인트 직후 각 페이지의 첫 변경은 8KB 를 통째로
-  # 싣는다. 위에서 CHECKPOINT 를 고정했으므로 그 몫이 모든 조건에 **똑같이** 크게 붙어
-  # (여기서는 WAL 의 약 90%) 정작 보려는 인덱스 유지 비용을 덮어 버린다.
-  # 빼고 남는 것이 "이 UPDATE 가 실제로 기록한 변경량"이다.
+  # FPI(フルページイメージ)をなぜ除くのか — チェックポイント直後の各ページの最初の変更は 8KB を丸ごと
+  # 載せる。上で CHECKPOINT を固定したので、その分がすべての条件に**同じだけ**大きく付き
+  # (ここでは WAL の約 90%)、肝心のインデックス維持コストを覆い隠してしまう。
+  # 除いて残るものが「この UPDATE が実際に記録した変更量」だ。
   #
-  # **이 뺄셈에는 한계가 있다.** wal_fpi 는 '몇 장'이고 바이트가 아니다. PostgreSQL 은
-  # FPI 를 쓸 때 페이지 가운데 빈 공간(hole)을 떼고 싣는다. 그래서 wal_fpi*8192 는
-  # 실제 FPI 바이트의 **상한**이고 항상 조금 과대평가다.
-  # 평소엔 무해한데, FPI 비중이 100% 에 가까워지면 '거의 같은 두 수의 차'가 되어
-  # 과대평가분이 신호보다 커진다 — **실제로 음수가 찍혔다**(전체 16084B / 제외 -338B).
-  # 그 조건은 규모가 크고 갱신이 흩어질 때 온다: 매 UPDATE 가 새 힙 페이지 + 새 인덱스
-  # 리프를 건드려 둘 다 FPI 가 되므로 UPDATE 당 FPI 2장(16384B)이 그대로 전체 WAL 이 된다.
-  # 그래서 FPI 비중을 같이 돌려주고, 아래 표가 그걸 보고 판단한다.
+  # **この引き算には限界がある。** wal_fpi は「枚数」でありバイトではない。PostgreSQL は
+  # FPI を書くときページ中央の空き領域(hole)を除いて載せる。だから wal_fpi*8192 は
+  # 実際の FPI バイトの**上限**で、常に少し過大評価だ。
+  # 普段は無害だが、FPI 比率が 100% に近づくと「ほぼ同じ二数の差」になり
+  # 過大評価分が信号より大きくなる — **実際に負数が出た**(全体 16084B / 除外 -338B)。
+  # その条件は規模が大きく更新が散らばるときに来る: 毎回の UPDATE が新しいヒープページ + 新しいインデックス
+  # リーフに触れて両方 FPI になるので、UPDATE あたり FPI 2枚(16384B)がそのまま WAL 全体になる。
+  # だから FPI 比率も一緒に返し、下の表がそれを見て判断する。
   q "SELECT round(${tps:-0}::numeric,0) || '|' ||
             coalesce(round(100.0*t.n_tup_hot_upd/NULLIF(t.n_tup_upd,0),1)::text,'?') || '|' ||
             coalesce(round(w.wal_bytes / NULLIF(t.n_tup_upd,0))::text,'?') || '|' ||
@@ -241,31 +241,31 @@ measure() {
        FROM pg_stat_user_tables t, pg_stat_wal w WHERE t.relname='pgbench_accounts'"
 }
 
-# 라벨 폭 맞추기 — 이 컨테이너는 로케일이 UTF-8 이 아니라 printf 가 바이트를 센다.
+# ラベル幅合わせ — このコンテナはロケールが UTF-8 ではないので printf がバイトを数える。
 dispw() { local b k; b=$(printf %s "$1" | wc -c); k=$(printf %s "$1" | LC_ALL=C tr -dc '\200-\277' | wc -c)
           echo $(( b - k / 2 )); }
 padr()  { local n; n=$(dispw "$1"); printf "%s" "$1"; while [ "$n" -lt "$2" ]; do printf " "; n=$((n+1)); done; }
 padl()  { local n; n=$(dispw "$1"); while [ "$n" -lt "$2" ]; do printf " "; n=$((n+1)); done; printf "%s" "$1"; }
 
-# 여러 라운드의 최대 TPS(=간섭이 가장 적었던 회)와, 그 회의 HOT/WAL 을 같이 남긴다.
-# 평균이 아니라 최대를 쓰는 이유는 §T-0 과 같다 — 느린 쪽은 잡음이 섞인 쪽이다.
+# 複数ラウンドの最大 TPS(=干渉が最も少なかった回)と、その回の HOT/WAL を一緒に残す。
+# 平均ではなく最大を使う理由は §T-0 と同じ — 遅いほうはノイズが混じったほうだ。
 declare -A BEST_T BEST_H BEST_W BEST_F BEST_P
 
-echo "§T-8 후반 — 인덱스의 쓰기 비용 (HOT 이 깨지는 지점)"
-echo "  pgbench_accounts ${NACC}행 / 클라이언트 ${CLIENTS} / 조건당 ${SECS}초 × ${ROUNDS}라운드 (교차)"
+echo "§T-8 後半 — インデックスの書き込みコスト (HOT が壊れる地点)"
+echo "  pgbench_accounts ${NACC}行 / クライアント ${CLIENTS} / 条件ごとに ${SECS}秒 × ${ROUNDS}ラウンド (交互)"
 echo "  fillfactor=$FF_ORIG"
 echo
 
 # ══════════════════════════════════════════════════════════════════════
 if want 1; then
-# 조건 정의: 라벨|인덱스 DDL(여러 개면 ; 로)
+# 条件定義: ラベル|インデックス DDL(複数なら ; で)
 CONDS=(
- "① 기준 (기본키만)|"
- "② + (filler) — 갱신 안 되는 컬럼|CREATE INDEX x_f ON pgbench_accounts(filler)"
- "③ + (abalance) — 갱신되는 컬럼|CREATE INDEX x_a ON pgbench_accounts(abalance)"
- "④ 문서의 3개 전부|CREATE INDEX x_a ON pgbench_accounts(abalance); CREATE INDEX x_ba ON pgbench_accounts(bid,abalance); CREATE INDEX x_f ON pgbench_accounts(filler)"
+ "① 基準 (主キーのみ)|"
+ "② + (filler) — 更新されないカラム|CREATE INDEX x_f ON pgbench_accounts(filler)"
+ "③ + (abalance) — 更新されるカラム|CREATE INDEX x_a ON pgbench_accounts(abalance)"
+ "④ ドキュメントの3個すべて|CREATE INDEX x_a ON pgbench_accounts(abalance); CREATE INDEX x_ba ON pgbench_accounts(bid,abalance); CREATE INDEX x_f ON pgbench_accounts(filler)"
 )
-echo "── ① 어떤 인덱스가 TPS 를 떨어뜨리는가 ──"
+echo "── ① どのインデックスが TPS を落とすのか ──"
 echo
 for r in $(seq 1 "$ROUNDS"); do
   for c in "${CONDS[@]}"; do
@@ -281,7 +281,7 @@ for r in $(seq 1 "$ROUNDS"); do
   done
 done
 echo; echo
-printf "  %s%10s %9s %13s %13s %8s %9s\n" "$(padr 조건 38)" "$(padl TPS 10)" "$(padl HOT비율 9)" "$(padl "UPDATE당 WAL" 13)" "$(padl "FPI 제외" 13)" "$(padl "FPI몫" 8)" "$(padl 인덱스 9)"
+printf "  %s%10s %9s %13s %13s %8s %9s\n" "$(padr 条件 38)" "$(padl TPS 10)" "$(padl HOT比率 9)" "$(padl "UPDATEあたりWAL" 13)" "$(padl "FPI 除外" 13)" "$(padl "FPI比率" 8)" "$(padl インデックス 9)"
 printf "  %s\n" "--------------------------------------------------------------------------------------------------"
 BASE=""
 for c in "${CONDS[@]}"; do
@@ -295,89 +295,89 @@ for c in "${CONDS[@]}"; do
 done
 clean_idx
 echo
-L1="① 기준 (기본키만)"; L2="② + (filler) — 갱신 안 되는 컬럼"
-L3="③ + (abalance) — 갱신되는 컬럼"; L4="④ 문서의 3개 전부"
+L1="① 基準 (主キーのみ)"; L2="② + (filler) — 更新されないカラム"
+L3="③ + (abalance) — 更新されるカラム"; L4="④ ドキュメントの3個すべて"
 H1="${BEST_H[$L1]:-?}"; H2="${BEST_H[$L2]:-?}"; H3="${BEST_H[$L3]:-?}"
 P1="${BEST_P[$L1]:-0}"; F1="${BEST_F[$L1]:-0}"; F2="${BEST_F[$L2]:-0}"
-echo "  읽는 법 —"
-# "기준선에서 이미 HOT 이 아니던 몫(약 1/3)" 이라고 박아 뒀었다. 그건 작은 scale 의 값이고,
-# 2억 행에서는 기준선 HOT 이 0.1% 였다 — 1/3 이 아니라 거의 전부가 이미 HOT 이 아니었다.
-# 기준선 HOT 을 재서 말한다.
+echo "  読み方 —"
+# 「基準線ですでに HOT でなかった分(約 1/3)」と決め打ちしていた。それは小さい scale の値で、
+# 2億行では基準線の HOT が 0.1% だった — 1/3 ではなくほぼ全部がすでに HOT でなかった。
+# 基準線の HOT を測って伝える。
 NONHOT=$(awk -v h="$H1" 'BEGIN{ if(h=="?") print "?"; else printf "%.0f", 100-h }')
-echo "   · 기준선(①)의 HOT 은 **${H1}%** 다 — 즉 UPDATE 의 ${NONHOT}% 가 이미 HOT 이 아니다."
-echo "     이 값이 아래 두 항목의 전제다(②에서 fillfactor 로 이걸 움직인다)."
+echo "   · 基準線(①)の HOT は **${H1}%** だ — つまり UPDATE の ${NONHOT}% がすでに HOT ではない。"
+echo "     この値が下の二項目の前提だ(②で fillfactor によってこれを動かす)。"
 if [ "$H2" = "$H1" ] || near2 "$H2" "$H1"; then
-  echo "   · ②는 인덱스를 하나 늘렸는데 **HOT 비율이 안 움직인다**(${H1}% → ${H2}%)."
-  echo "     UPDATE 가 filler 를 안 건드려 HOT 을 깨지 않기 때문이다."
-  echo "     '인덱스 개수'만으로는 설명되지 않는다."
+  echo "   · ②はインデックスを一つ増やしたのに**HOT 比率が動かない**(${H1}% → ${H2}%)。"
+  echo "     UPDATE が filler に触れず HOT を壊さないからだ。"
+  echo "     「インデックスの個数」だけでは説明できない。"
 else
-  echo "   · ②에서 HOT 이 ${H1}% → ${H2}% 로 움직였다 — filler 는 갱신 컬럼이 아닌데도 그렇다면"
-  echo "     인덱스 때문이 아니라 페이지 여유가 달라진 것이다(②절을 보라)."
+  echo "   · ②で HOT が ${H1}% → ${H2}% に動いた — filler は更新カラムではないのにそうなら"
+  echo "     インデックスのせいではなくページの余裕が変わったのだ(②節を見ること)。"
 fi
-echo "     다만 공짜는 아니다 — 이미 HOT 이 아니던 ${NONHOT}% 의 UPDATE 에 대해서는 이 인덱스도"
-echo "     갱신 대상이다. **깨뜨리는 것과 얹히는 것은 다르다.**"
-echo "   · ③은 인덱스 수가 ②와 같은데 HOT 이 **${H3}% 로 무너진다.** abalance 가 갱신 컬럼이라서다."
-echo "   · ④는 ③에 두 개를 더 얹은 것이다. 한 번 HOT 이 깨지면 **그 행의 모든 인덱스**가"
-echo "     새 엔트리를 받으므로, ②에서 조금이던 (filler) 의 몫이 여기서는 온전히 붙는다."
-# **FPI 몫이 100% 에 가까우면 'FPI 제외' 열은 신호를 못 담는다.**
-# wal_fpi 는 장수이고 바이트가 아니다. PostgreSQL 은 FPI 에서 페이지의 빈 공간을 떼고 싣기
-# 때문에 wal_fpi*8192 는 상한이다. 거의 같은 두 수를 빼면 그 과대평가분만 남고, 실제로
-# 음수가 찍혔다. 그때는 열을 신호라고 말하지 않는다.
-# **FPI 몫과 HOT 비율을 동시에 정하는 변수는 규모가 아니라 '페이지당 갱신 횟수'다.**
-# 같은 페이지를 여러 번 치면 (a) 첫 변경만 FPI 라 FPI 몫이 내려가고,
-# (b) 페이지 안에 죽은 튜플 자리가 생겨 HOT 이 살아난다.
-# 실측(scale=10, 힙 23,256 페이지, 기준 조건):
-#   SECS=6  → 페이지당 0.88회 : HOT 42.0% / FPI 몫 94.8% / FPI제외 316B
-#   SECS=45 → 페이지당 6.6회  : HOT 89.1% / FPI 몫 71.8% / FPI제외 401B
-# scale=2000·SECS=12 은 페이지당 0.004회였고, 거기서 HOT 0.1% / FPI 몫 100%(음수)가 나왔다.
-# 그래서 이 값을 찍고, 낮으면 SECS 를 올리라고 말한다 — 규모를 줄이는 것과 같은 효과다.
+echo "     ただしタダではない — すでに HOT でなかった ${NONHOT}% の UPDATE については、このインデックスも"
+echo "     更新対象だ。**壊すことと上乗せされることは違う。**"
+echo "   · ③はインデックス数が②と同じなのに HOT が **${H3}% に崩れる。** abalance が更新カラムだからだ。"
+echo "   · ④は③に二つを上乗せしたものだ。一度 HOT が壊れると**その行のすべてのインデックス**が"
+echo "     新しいエントリを受け取るので、②ではわずかだった (filler) の分がここでは丸ごと付く。"
+# **FPI 比率が 100% に近いと「FPI 除外」列は信号を含められない。**
+# wal_fpi は枚数でありバイトではない。PostgreSQL は FPI でページの空き領域を除いて載せる
+# ため wal_fpi*8192 は上限だ。ほぼ同じ二数を引くとその過大評価分だけが残り、実際に
+# 負数が出た。そのときは列を信号とは言わない。
+# **FPI 比率と HOT 比率を同時に決める変数は規模ではなく「ページあたりの更新回数」だ。**
+# 同じページを何度も叩くと (a) 最初の変更だけが FPI なので FPI 比率が下がり、
+# (b) ページ内に死んだタプルの空きができて HOT が生き返る。
+# 実測(scale=10, ヒープ 23,256 ページ, 基準条件):
+#   SECS=6  → ページあたり 0.88回 : HOT 42.0% / FPI 比率 94.8% / FPI除外 316B
+#   SECS=45 → ページあたり 6.6回  : HOT 89.1% / FPI 比率 71.8% / FPI除外 401B
+# scale=2000・SECS=12 はページあたり 0.004回で、そこでは HOT 0.1% / FPI 比率 100%(負数)が出た。
+# だからこの値を出し、低ければ SECS を上げろと伝える — 規模を減らすのと同じ効果だ。
 RELP=$(q "SELECT relpages FROM pg_class WHERE relname='pgbench_accounts'")
 case "$RELP" in ''|*[!0-9]*) RELP=0;; esac
 UPP=$(awk -v t="${BEST_T[$L1]:-0}" -v s="$SECS" -v p="$RELP" \
       'BEGIN{ if(p>0) printf "%.2f", t*s/p; else printf "?" }')
-echo "   · **페이지당 갱신 ${UPP}회** (기준 ${BEST_T[$L1]:-?} tps × ${SECS}초 ÷ 힙 ${RELP} 페이지)."
-echo "     이 값이 HOT 비율과 FPI 몫을 **둘 다** 정한다 — 같은 페이지를 여러 번 쳐야"
-echo "     (a) 첫 변경만 FPI 가 되고 (b) 페이지 안에 자리가 생겨 HOT 이 산다."
-# 5회를 못 넘으면 필요한 SECS 를 역산해서 준다. "더 길게 돌려라"보다 숫자를 주는 게 낫다.
+echo "   · **ページあたりの更新 ${UPP}回** (基準 ${BEST_T[$L1]:-?} tps × ${SECS}秒 ÷ ヒープ ${RELP} ページ)。"
+echo "     この値が HOT 比率と FPI 比率を**両方とも**決める — 同じページを何度も叩いてこそ"
+echo "     (a) 最初の変更だけが FPI になり (b) ページ内に空きができて HOT が生きる。"
+# 5回を超えなければ必要な SECS を逆算して出す。「もっと長く回せ」より数字を出すほうがよい。
 if awk -v u="$UPP" 'BEGIN{exit !(u!="?" && u+0<5)}'; then
   NEED=$(awk -v t="${BEST_T[$L1]:-0}" -v p="$RELP" 'BEGIN{ if(t>0) printf "%d", (5*p/t)+1; else printf "?" }')
-  echo "     ⚠️ **5회에 못 미친다.** 이 규모에서 5회를 넘기려면 **SECS=${NEED}** 이상이어야 한다:"
+  echo "     ⚠️ **5回に届かない。** この規模で 5回を超えるには **SECS=${NEED}** 以上が必要だ:"
   echo "       SECS=${NEED} $0"
-  echo "     짧게 재면 ①의 표가 조건 차이가 아니라 '페이지를 처음 만지는 비용'을 잰다."
+  echo "     短く測ると①の表が条件の差ではなく「ページに初めて触れるコスト」を測ることになる。"
 fi
 if awk -v p="$P1" 'BEGIN{exit !(p+0>=95)}'; then
-  echo "   · ⚠️ **'FPI 제외' 열을 믿지 마라 — WAL 의 ${P1}% 가 FPI 다.**"
-  echo "     wal_fpi 는 장수이지 바이트가 아니고, PostgreSQL 은 FPI 에서 페이지의 빈 공간을"
-  echo "     떼고 싣는다. 그래서 wal_fpi×8192 는 **상한**이고 항상 조금 과대평가다."
-  echo "     FPI 가 거의 전부면 뺄셈이 '거의 같은 두 수의 차'가 되어 그 오차만 남는다"
-  echo "     (기준선 ${F1}B — 음수면 그게 증거다). 이 실행에서는 **HOT 비율만** 보라."
-  echo "     → 고치는 법: **SECS 를 늘려라**(페이지당 갱신을 5회 이상으로). 규모를 줄여도 같다."
+  echo "   · ⚠️ **「FPI 除外」列を信じるな — WAL の ${P1}% が FPI だ。**"
+  echo "     wal_fpi は枚数でありバイトではなく、PostgreSQL は FPI でページの空き領域を"
+  echo "     除いて載せる。だから wal_fpi×8192 は**上限**で、常に少し過大評価だ。"
+  echo "     FPI がほぼ全部なら引き算が「ほぼ同じ二数の差」になり、その誤差だけが残る"
+  echo "     (基準線 ${F1}B — 負数ならそれが証拠だ)。この実行では**HOT 比率だけ**を見ること。"
+  echo "     → 直し方: **SECS を増やせ**(ページあたりの更新を 5回以上に)。規模を減らしても同じだ。"
 elif awk -v p="$P1" 'BEGIN{exit !(p+0>=85)}'; then
-  echo "   · ※ FPI 몫이 ${P1}% 로 높다. 'FPI 제외'(기준선 ${F1}B)가 전체 WAL 의 $(awk -v f="$F1" -v w="${BEST_W[$L1]:-1}" 'BEGIN{printf "%.0f%%", f*100/w}') 뿐이라"
-  echo "     조건 간 차이를 노이즈와 가르기 어렵다. **SECS 를 늘려 다시 보라** —"
-  echo "     실측으로 SECS 6→45(페이지당 0.88→6.6회)에서 FPI 몫이 94.8%→71.8% 로 내려갔다."
+  echo "   · ※ FPI 比率が ${P1}% と高い。「FPI 除外」(基準線 ${F1}B)が WAL 全体の $(awk -v f="$F1" -v w="${BEST_W[$L1]:-1}" 'BEGIN{printf "%.0f%%", f*100/w}') にすぎず"
+  echo "     条件間の差をノイズと切り分けにくい。**SECS を増やして見直すこと** —"
+  echo "     実測で SECS 6→45(ページあたり 0.88→6.6回)で FPI 比率が 94.8%→71.8% に下がった。"
 else
-  echo "   · **FPI 제외 열이 이 실습의 신호다**(FPI 몫 ${P1}%). 전체 WAL 은 체크포인트 직후의"
-  echo "     전체 페이지 이미지가 상당 부분을 차지해 조건 차이를 덮는다. 빼고 나면 인덱스"
-  echo "     유지 비용이 드러난다 — 기준 ${F1}B 대 ② ${F2}B."
-  echo "     (TPS 하락은 결과고, 인덱스 갱신이 WAL 에 실리는 것이 원인이다 — 원인 지표가 먼저 움직인다.)"
+  echo "   · **FPI 除外列がこの実習の信号だ**(FPI 比率 ${P1}%)。WAL 全体はチェックポイント直後の"
+  echo "     フルページイメージが相当部分を占めて条件の差を覆い隠す。除くとインデックス"
+  echo "     維持コストが見えてくる — 基準 ${F1}B 対 ② ${F2}B。"
+  echo "     (TPS の低下は結果であり、インデックス更新が WAL に載ることが原因だ — 原因指標が先に動く。)"
 fi
 echo
-echo "  → §T-8 본편의 결론을 이렇게 다듬는다: **인덱스를 더 만들지 말라가 아니라,"
-echo "     갱신되는 컬럼을 인덱스에 넣을 때만 쓰기 비용을 따로 계산하라.**"
-echo "     §T-8 의 결합 인덱스 (l_orderkey, l_shipdate) 는 둘 다 사실상 불변이므로 이 청구서가 없다."
+echo "  → §T-8 本編の結論をこう磨く: **インデックスをこれ以上作るなではなく、"
+echo "     更新されるカラムをインデックスに入れるときだけ書き込みコストを別に計算せよ。**"
+echo "     §T-8 の複合インデックス (l_orderkey, l_shipdate) は両方とも事実上不変なので、この請求書はない。"
 echo
 fi
 
 # ══════════════════════════════════════════════════════════════════════
 if want 2; then
-echo "── ② HOT 의 전제 — 같은 페이지에 빈자리가 있어야 한다 ──"
+echo "── ② HOT の前提 — 同じページに空きがなければならない ──"
 echo
-echo "  HOT 은 '인덱스 컬럼을 안 건드림' 말고 조건이 하나 더 있다: **새 버전이 같은 페이지에**"
-echo "  들어가야 한다. 자리가 없으면 다른 페이지로 가고, 그러면 인덱스를 고쳐야 한다."
-echo "  pgbench 가 만드는 테이블은 fillfactor=100 이다 — 빈자리를 안 남긴다."
+echo "  HOT には「インデックスカラムに触れない」以外にもう一つ条件がある: **新しいバージョンが同じページに**"
+echo "  入らなければならない。空きがなければ別のページに行き、そうなるとインデックスを直す必要がある。"
+echo "  pgbench が作るテーブルは fillfactor=100 だ — 空きを残さない。"
 echo
-printf "  %s%10s %10s %14s\n" "$(padr 조건 40)" "$(padl TPS 10)" "$(padl HOT비율 10)" "$(padl "UPDATE당 WAL" 14)"
+printf "  %s%10s %10s %14s\n" "$(padr 条件 40)" "$(padl TPS 10)" "$(padl HOT比率 10)" "$(padl "UPDATEあたりWAL" 14)"
 printf "  %s\n" "-----------------------------------------------------------------------"
 for ff in 100 90 70; do
   clean_idx
@@ -387,51 +387,51 @@ for ff in 100 90 70; do
     R=$(measure); IFS='|' read -r T H W F P <<<"$R"
     awk -v a="$T" -v b="$BT" 'BEGIN{exit !(a>b)}' && { BT="$T"; BH="$H"; BW="$W"; }
   done
-  printf "  %s%10s %9s%% %11s B\n" "$(padr "fillfactor=$ff (인덱스 없음)" 40)" "$BT" "$BH" "$BW"
+  printf "  %s%10s %9s%% %11s B\n" "$(padr "fillfactor=$ff (インデックスなし)" 40)" "$BT" "$BH" "$BW"
   [ "$ff" = 100 ] && FF100_H="$BH"
 done
 q "ALTER TABLE pgbench_accounts SET (fillfactor=${FF_ORIG:-100})" >/dev/null
 echo
-echo "  fillfactor 를 낮추면 테이블이 커지는 대신 HOT 이 살아난다 — **공간을 주고 쓰기를 산다.**"
-echo "  그리고 이 축은 ①과 달리 **포화가 있다.** 100→90 에서 HOT 이 다 올라가면 70 까지 더 낮춰도"
-echo "  남는 이득이 없다. 공간을 두 배로 더 내주고 사 올 것이 없다는 뜻이다."
+echo "  fillfactor を下げるとテーブルが大きくなる代わりに HOT が生き返る — **空間を払って書き込みを買う。**"
+echo "  そしてこの軸は①と違って**飽和がある。** 100→90 で HOT が上がりきれば、70 までさらに下げても"
+echo "  残る利得はない。空間を倍払っても買えるものがないということだ。"
 echo
-# "①의 HOT 이 ~68% 였다 / 1/3 이 이미 HOT 이 아니었다"고 박아 뒀었다.
-# 2억 행 실행에서는 기준선 HOT 이 0.1% 였다 — 1/3 이 아니라 거의 전부다.
-# ①이 돌았으면 그 값을, 안 돌았으면 ②의 fillfactor=100 행을 쓴다.
-BH100="${BEST_H[① 기준 (기본키만)]:-${FF100_H:-?}}"
-echo "  이 절은 ①의 기준선도 설명한다 — ①의 HOT 이 100% 가 아닌 것은"
-echo "  pgbench 기본값 fillfactor=100 때문이다(이 실행의 기준선 HOT: ${BH100}%)."
-echo "  그래서 ②의 (filler) 인덱스가 완전히 공짜가 아니었다:"
-echo "  **이미 HOT 이 아니던 UPDATE 는 그 인덱스도 갱신해야 한다.**"
-echo "  그 몫은 규모에 따라 크게 달라진다 — 행이 많아 갱신이 흩어질수록 100% 에 가까워진다."
-echo "  **fillfactor 를 먼저 고치면 ②의 비용도 같이 사라진다** — 두 축이 독립이 아니다."
+# 「①の HOT が ~68% だった / 1/3 がすでに HOT でなかった」と決め打ちしていた。
+# 2億行の実行では基準線の HOT が 0.1% だった — 1/3 ではなくほぼ全部だ。
+# ①が回っていればその値を、回っていなければ②の fillfactor=100 の行を使う。
+BH100="${BEST_H[① 基準 (主キーのみ)]:-${FF100_H:-?}}"
+echo "  この節は①の基準線も説明する — ①の HOT が 100% でないのは"
+echo "  pgbench のデフォルト fillfactor=100 のせいだ(この実行の基準線 HOT: ${BH100}%)。"
+echo "  だから②の (filler) インデックスは完全にタダではなかった:"
+echo "  **すでに HOT でなかった UPDATE はそのインデックスも更新しなければならない。**"
+echo "  その分は規模によって大きく変わる — 行が多く更新が散らばるほど 100% に近づく。"
+echo "  **fillfactor を先に直せば②のコストも一緒に消える** — 二つの軸は独立ではない。"
 echo
 fi
 
 # ══════════════════════════════════════════════════════════════════════
 if want 3; then
-echo "── ③ 그 비용은 언제 TPS 로 나타나는가 ──"
+echo "── ③ そのコストはいつ TPS に現れるのか ──"
 echo
-echo "  인덱스가 HOT 을 깨고 WAL 을 늘리는 것은 ①에서 봤다. 그 비용이 **TPS 에는**"
-echo "  얼마나 비치는가가 이 절의 주제다. 병목이 딴 데 있으면 전역 지표가 국소 변화를"
-echo "  삼킨다(Millsap 8장). 부하를 올려 병목을 옮기면 드러나는지 본다."
+echo "  インデックスが HOT を壊し WAL を増やすことは①で見た。そのコストが **TPS には**"
+echo "  どれだけ映るかがこの節の主題だ。ボトルネックが別の場所にあれば全体指標が局所的な変化を"
+echo "  飲み込む(Millsap 8章)。負荷を上げてボトルネックを移せば現れるかを見る。"
 echo
 DDL3="CREATE INDEX x_a ON pgbench_accounts(abalance); CREATE INDEX x_ba ON pgbench_accounts(bid,abalance); CREATE INDEX x_f ON pgbench_accounts(filler)"
-printf "  %s%12s %12s %10s %14s\n" "$(padr "동시 클라이언트" 18)" "$(padl 기준 12)" "$(padl 인덱스3개 12)" "$(padl 배수 10)" "$(padl "기준의 편차" 14)"
+printf "  %s%12s %12s %10s %14s\n" "$(padr "同時クライアント" 18)" "$(padl 基準 12)" "$(padl インデックス3個 12)" "$(padl 倍率 10)" "$(padl "基準のばらつき" 14)"
 printf "  %s\n" "-------------------------------------------------------------------------"
 CLIST3="${CLIST3:-8 16 32 64}"
 declare -A RAT3 DEV3
 C1=""
 for c in $CLIST3; do
   CLIENTS="$c"; A=0; B=0; Amin=""; AH=""; AW=""; BH=""; BW=""
-  # 라운드마다 두 조건을 **교차**한다. 한 조건을 몰아서 재면 시간대 드리프트가 섞인다.
-  # 그리고 기준 조건의 라운드 간 **편차**를 같이 남긴다 — 조건 차이가 그 폭 안이면
-  # "차이가 있다"고 말할 수 없기 때문이다. 배수만 찍으면 노이즈를 발견으로 읽게 된다.
+  # ラウンドごとに二つの条件を**交互に**回す。一つの条件をまとめて測ると時間帯のドリフトが混じる。
+  # そして基準条件のラウンド間の**ばらつき**も一緒に残す — 条件の差がその幅の中なら
+  # 「差がある」と言えないからだ。倍率だけを出すとノイズを発見と読むことになる。
   #
-  # TPS 말고 HOT·WAL 도 받아 둔다. 예전에는 measure() 의 첫 칸만 쓰고 나머지를 버린 뒤,
-  # 아래 결론에서 "HOT 은 68->0, WAL 은 +75" 를 **박아** 놓고 말했다. 그건 다른
-  # 장비·다른 회차의 숫자였고, 이 실행의 표와 어긋나도 알 길이 없었다.
+  # TPS 以外に HOT・WAL も受け取っておく。以前は measure() の最初の欄だけを使い残りを捨てたうえで、
+  # 下の結論で "HOT は 68->0、WAL は +75" を**決め打ち**して語っていた。それは別の
+  # 機械・別の回の数字で、この実行の表とずれていても知る術がなかった。
   for r in $(seq 1 "$ROUNDS"); do
     clean_idx;                       x=$(measure); IFS='|' read -r xt xh xw xf xp <<<"$x"
     if awk -v a="$xt" -v b="$A" 'BEGIN{exit !(a>b)}'; then A="$xt"; AH="$xh"; AW="$xw"; fi
@@ -441,23 +441,23 @@ for c in $CLIST3; do
   done
   RAT3[$c]=$(awk -v a="$A" -v b="$B" 'BEGIN{ if(a>0) printf "%.2f", b/a; else printf "0" }')
   DEV3[$c]=$(awk -v hi="$A" -v lo="${Amin:-0}" 'BEGIN{ if(lo>0) printf "%.0f", 100*(hi-lo)/hi; else printf "0" }')
-  # 첫 단계의 HOT·WAL 을 남긴다 — ③만 돌려도(ONLY=3) 이 절 안에서 대조할 수 있어야 한다.
+  # 最初の段階の HOT・WAL を残す — ③だけ回しても(ONLY=3) この節の中で照合できなければならない。
   if [ -z "$C1" ]; then C1="$c"; C1AH="$AH"; C1AW="$AW"; C1BH="$BH"; C1BW="$BW"; fi
   printf "  %s%12s %12s %10s %14s\n" "$(padr "clients=$c" 18)" "$A" "$B" \
     "${RAT3[$c]}x" "±${DEV3[$c]}%"
 done
 clean_idx
 echo
-echo "  CPU $(nproc 2>/dev/null || echo '?') 개짜리 장비다. **배수를 오른쪽 편차와 나란히 읽어야 한다** —"
-echo "  차이가 편차 안이면 '차이가 있다'고 말할 수 없다."
+echo "  CPU $(nproc 2>/dev/null || echo '?') 個の機械だ。**倍率を右側のばらつきと並べて読むこと** —"
+echo "  差がばらつきの中なら「差がある」とは言えない。"
 echo
-# ── 아래는 전부 위 표에서 뽑는다. ──
-# 예전에는 "네 번 돌려 본 결과 … 0.89~0.93 … ±1% → ±10% … HOT 은 68%→0%" 를 그대로
-# 박아 뒀었다. 다른 장비·다른 회차의 이야기였고, 이 실행의 표와 어긋나도 아무도 모른다.
+# ── 以下はすべて上の表から取り出す。 ──
+# 以前は「4回回した結果 … 0.89~0.93 … ±1% → ±10% … HOT は 68%→0%」をそのまま
+# 決め打ちしていた。別の機械・別の回の話で、この実行の表とずれていても誰も気づかない。
 if [ "${ROUNDS:-1}" -lt 2 ]; then
-  echo "  [주의] ROUNDS=$ROUNDS 라 '기준의 편차' 열은 전부 ±0% 다 — 최대와 최소가 **같은 한 값**이라서다."
-  echo "  측정이 안정적이라는 뜻이 **아니라** 노이즈 폭을 모른다는 뜻이다. 아래 판정은 그만큼 잠정적이다."
-  echo "  폭까지 보려면 ROUNDS=3 이상으로 다시 재라."
+  echo "  [注意] ROUNDS=$ROUNDS なので「基準のばらつき」列は全部 ±0% だ — 最大と最小が**同じ一つの値**だからだ。"
+  echo "  測定が安定しているという意味**ではなく**ノイズの幅が分からないという意味だ。下の判定はその分だけ暫定的だ。"
+  echo "  幅まで見るには ROUNDS=3 以上で測り直すこと。"
   echo
 fi
 LOC=""; LOR=""; HIR=""; MONO=1; PREV=""
@@ -470,7 +470,7 @@ for c in $CLIST3; do
 done
 DROP=$(awk -v r="${LOR:-1}" 'BEGIN{printf "%.0f", (1-r)*100}')
 DEVL="${DEV3[${LOC:-0}]:-0}"
-# 최저 배수 하나로 결론을 내면 튄 한 점이 발견이 된다. 중앙값도 같이 뽑아 둔다.
+# 最低倍率一つで結論を出すと、跳ねた一点が発見になる。中央値も一緒に取り出しておく。
 MEDR=$(for c in $CLIST3; do echo "${RAT3[$c]}"; done | sort -n | awk '
   {a[NR]=$1}
   END{ if(NR==0)      printf "1"
@@ -478,67 +478,67 @@ MEDR=$(for c in $CLIST3; do echo "${RAT3[$c]}"; done | sort -n | awk '
        else           printf "%.2f", (a[NR/2]+a[NR/2+1])/2 }')
 MDROP=$(awk -v r="${MEDR:-1}" 'BEGIN{printf "%.0f", (1-r)*100}')
 SPREAD=$(awk -v h="${HIR:-1}" -v l="${LOR:-1}" 'BEGIN{printf "%.0f", (h-l)*100}')
-echo "  이 실행에서 배수의 폭은 ${LOR}x(clients=$LOC) ~ ${HIR}x, 중앙값 ${MEDR}x 다."
-# 판정 순서가 중요하다. 먼저 '노이즈 폭 안인가'를 보고, 그 다음에야 추세를 말한다.
-# 순서를 뒤집었더니 "단조로 낮아졌다 — 부하를 올리니 넘어왔다" 바로 밑에
-# "차이가 있다고 말할 수 없다" 가 붙는 자기모순 문단이 나왔다.
-# 그리고 **단조인 것만으로는 부족하다** — 1.00 → 0.99 도 단조다. 폭도 같이 본다.
+echo "  この実行での倍率の幅は ${LOR}x(clients=$LOC) ~ ${HIR}x、中央値 ${MEDR}x だ。"
+# 判定の順序が重要だ。まず「ノイズの幅の中か」を見て、その後でやっと傾向を語る。
+# 順序を逆にしたら「単調に下がった — 負荷を上げたら現れた」のすぐ下に
+# 「差があるとは言えない」が付く自己矛盾の段落が出た。
+# そして**単調なだけでは足りない** — 1.00 → 0.99 も単調だ。幅も一緒に見る。
 INNOISE=0
 if [ "${ROUNDS:-1}" -ge 2 ] && [ "${DEVL:-0}" -gt 0 ] && [ "${DROP:-0}" -le "${DEVL:-0}" ]; then INNOISE=1; fi
 if [ "$INNOISE" = "1" ]; then
-  echo "  가장 큰 하락 ${DROP}%(clients=$LOC) 조차 그 지점의 기준 편차 ±${DEVL}% 안이다 —"
-  echo "  **'차이가 있다'고 말할 수 없다.** 추세를 말할 단계가 아니다."
-  REPR="$MDROP"; REPW="중앙값 기준"
+  echo "  最大の低下 ${DROP}%(clients=$LOC) でさえその地点の基準ばらつき ±${DEVL}% の中だ —"
+  echo "  **「差がある」とは言えない。** 傾向を語る段階ではない。"
+  REPR="$MDROP"; REPW="中央値基準"
 elif [ "$MONO" = "1" ] && [ "${SPREAD:-0}" -ge 5 ]; then
-  echo "  클라이언트가 늘수록 배수가 단조로 낮아졌고 폭도 ${SPREAD}%p 다 —"
-  echo "  부하를 올리니 비용이 TPS 쪽으로 넘어왔다."
-  REPR="$DROP"; REPW="가장 나쁜 지점(clients=$LOC) 기준"
+  echo "  クライアントが増えるほど倍率が単調に下がり、幅も ${SPREAD}%p ある —"
+  echo "  負荷を上げたらコストが TPS 側に現れた。"
+  REPR="$DROP"; REPW="最悪の地点(clients=$LOC)基準"
 elif [ "$MONO" = "1" ]; then
-  echo "  순서는 단조지만 폭이 ${SPREAD}%p 뿐이다 — **클라이언트를 바꿔도 배수가"
-  echo "  의미 있게 움직이지 않았다.** 단조라는 말을 추세로 읽으면 안 된다."
-  REPR="$MDROP"; REPW="중앙값 기준"
+  echo "  順序は単調だが幅が ${SPREAD}%p しかない — **クライアントを変えても倍率が"
+  echo "  意味のあるほど動かなかった。** 単調という言葉を傾向と読んではいけない。"
+  REPR="$MDROP"; REPW="中央値基準"
 else
-  echo "  클라이언트 순서대로 낮아지지는 않았다 — **추세로 읽을 수 없다.** 배수의 오르내림이"
-  echo "  인덱스가 아니라 스케줄링·캐시 상태를 보고 있을 수 있다."
-  REPR="$MDROP"; REPW="중앙값 기준"
+  echo "  クライアント順に下がってはいない — **傾向とは読めない。** 倍率の上下は"
+  echo "  インデックスではなくスケジューリング・キャッシュの状態を見ているのかもしれない。"
+  REPR="$MDROP"; REPW="中央値基準"
   if awk -v m="${MEDR:-1}" -v l="${LOR:-1}" 'BEGIN{exit !(m-l>0.1)}'; then
-    echo "  clients=$LOC 한 지점만 ${LOR}x 로 튄다 — **한 점을 추세로 읽지 않는다.**"
+    echo "  clients=$LOC の一点だけが ${LOR}x に跳ねる — **一点を傾向とは読まない。**"
     if [ "${ROUNDS:-1}" -lt 2 ]; then
-      echo "  ROUNDS=$ROUNDS 이라 그 한 번이 노이즈인지 가릴 방법이 이 실행에는 없다."
+      echo "  ROUNDS=$ROUNDS なので、その一回がノイズかを見分ける方法がこの実行にはない。"
     fi
   fi
 fi
 echo
-# 같은 조건에서 HOT·WAL 은 얼마나 움직였나 — TPS 와 나란히 놓아야 '삼킨다'를 말할 수 있다.
+# 同じ条件で HOT・WAL はどれだけ動いたか — TPS と並べてこそ「飲み込む」と言える。
 HOTD=$(awk -v a="${C1AH:-0}" -v b="${C1BH:-0}" 'BEGIN{printf "%.0f", a-b}')
 WALD=$(awk -v a="${C1AW:-0}" -v b="${C1BW:-0}" 'BEGIN{ if(a>0) printf "%+.0f", (b-a)*100/a; else printf "?" }')
 TL=$(awk -v r="${RAT3[${C1:-0}]:-1}" 'BEGIN{printf "%.0f", (1-r)*100}')
-echo "  → clients=$C1 에서 무엇이 얼마나 움직였나:"
-echo "     HOT 비율 ${C1AH:-?}% → ${C1BH:-?}%  ·  UPDATE 당 WAL ${C1AW:-?}B → ${C1BW:-?}B (${WALD}%)  ·  TPS 는 ${TL}% 하락."
-# HOT 이 안 움직였으면 '삼킨다'도 '비쳤다'도 말할 수 없다 — 비교할 국소 변화가 없다.
-# 갱신 컬럼(abalance)을 담은 인덱스를 셋이나 얹고도 HOT 이 그대로라면 전제가 깨진 것이다.
+echo "  → clients=$C1 で何がどれだけ動いたか:"
+echo "     HOT 比率 ${C1AH:-?}% → ${C1BH:-?}%  ·  UPDATE あたり WAL ${C1AW:-?}B → ${C1BW:-?}B (${WALD}%)  ·  TPS は ${TL}% 低下。"
+# HOT が動かなければ「飲み込む」も「映った」も言えない — 比較する局所的な変化がない。
+# 更新カラム(abalance)を含むインデックスを三つも載せて HOT がそのままなら前提が崩れている。
 if [ "${HOTD:-0}" -le 2 ]; then
-  echo "     그런데 HOT 이 ${C1AH:-?}% → ${C1BH:-?}% 로 **거의 안 움직였다.**"
-  echo "     abalance 를 담은 인덱스를 얹었는데 HOT 이 그대로라면 이 절의 전제가 안 선 것이다 —"
-  echo "     비교할 국소 변화가 없으니 '삼킨다'도 '비쳤다'도 말할 수 없다."
-  echo "     ①·②를 같이 돌려(ONLY=123) 페이지당 갱신 횟수와 fillfactor 부터 확인하라."
+  echo "     ところが HOT が ${C1AH:-?}% → ${C1BH:-?}% と**ほとんど動かなかった。**"
+  echo "     abalance を含むインデックスを載せたのに HOT がそのままなら、この節の前提が成り立っていない —"
+  echo "     比較する局所的な変化がないので「飲み込む」も「映った」も言えない。"
+  echo "     ①・②も一緒に回して(ONLY=123) ページあたりの更新回数と fillfactor からまず確認すること。"
 elif [ "${REPR:-0}" -lt "$(( HOTD / 3 ))" ]; then
-  echo "     HOT 은 ${HOTD}%p 가 무너졌는데 TPS 는 ${REPW} ${REPR}% 다."
-  echo "     **전역 지표가 국소 변화를 삼킨 것이다(Millsap 8장).** 'TPS 안 떨어지던데요'는"
-  echo "     측정이 아니라 **지표를 잘못 고른 것**이다."
+  echo "     HOT は ${HOTD}%p 崩れたのに TPS は ${REPW} ${REPR}% だ。"
+  echo "     **全体指標が局所的な変化を飲み込んだのだ(Millsap 8章)。** 「TPS は落ちませんでしたよ」は"
+  echo "     測定ではなく**指標の選び間違い**だ。"
 else
-  echo "     이 실행에서는 TPS 에도 ${REPW} ${REPR}% 가 비쳤다 — clients=$C1 에서는 ${TL}% 였다."
-  echo "     **그래도 TPS 가 먼저 움직인 것은 아니다.** 먼저·더 크게 움직인 것은 HOT(${HOTD}%p)과"
-  echo "     WAL(${WALD}%)이고, TPS 는 병목을 옮긴 뒤에야 따라왔다."
+  echo "     この実行では TPS にも ${REPW} ${REPR}% が映った — clients=$C1 では ${TL}% だった。"
+  echo "     **それでも TPS が先に動いたわけではない。** 先に・より大きく動いたのは HOT(${HOTD}%p)と"
+  echo "     WAL(${WALD}%)で、TPS はボトルネックを移した後でやっと付いてきた。"
 fi
-echo "     인덱스의 청구서는 HOT 비율과 WAL 에 찍힌다. 거기를 봐야 한다."
+echo "     インデックスの請求書は HOT 比率と WAL に記される。そこを見なければならない。"
 echo
 fi
 
-echo "정리: 인덱스의 쓰기 비용은 **개수가 아니라 갱신 컬럼을 담았는가**에서 시작한다."
-echo "  EXPLAIN 에는 안 나온다 — pg_stat_user_tables 의 n_tup_hot_upd / n_tup_upd 로 본다."
+echo "まとめ: インデックスの書き込みコストは**個数ではなく更新カラムを含むか**から始まる。"
+echo "  EXPLAIN には出ない — pg_stat_user_tables の n_tup_hot_upd / n_tup_upd で見る。"
 echo
-echo "  실험 인덱스를 지웠다. 남은 x_* 인덱스: $(q "SELECT count(*) FROM pg_indexes
-       WHERE tablename='pgbench_accounts' AND indexname LIKE 'x\\_%'")  (0 이어야 한다)"
+echo "  実験インデックスを消した。残った x_* インデックス: $(q "SELECT count(*) FROM pg_indexes
+       WHERE tablename='pgbench_accounts' AND indexname LIKE 'x\\_%'")  (0 であるべき)"
 echo "  fillfactor = $(q "SELECT coalesce((SELECT option_value FROM pg_options_to_table(reloptions)
-       WHERE option_name='fillfactor'),'100') FROM pg_class WHERE relname='pgbench_accounts'")  (원래 $FF_ORIG)"
+       WHERE option_name='fillfactor'),'100') FROM pg_class WHERE relname='pgbench_accounts'")  (元は $FF_ORIG)"

@@ -25,9 +25,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * TPC-H (OLAP / DSS) 튜닝 실습 CLI.
+ * TPC-H (OLAP / DSS) チューニング演習 CLI.
  *
- * 사용 예)
+ * 使用例)
  *   ./gradlew :tpch:bootRun --args="schema   --db=postgres"
  *   ./gradlew :tpch:bootRun --args="generate --sf=0.1 --dir=./data/tpch"
  *   ./gradlew :tpch:bootRun --args="load     --db=postgres --dir=./data/tpch"
@@ -40,7 +40,7 @@ public class TpchApplication implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(TpchApplication.class);
 
-    // 로딩 순서 중요(FK 참조 순) : table -> column count
+    // ロード順が重要(FK 参照順) : table -> column count
     private static final Map<String, Integer> TABLES = new LinkedHashMap<>();
     static {
         TABLES.put("region", 3);
@@ -80,8 +80,8 @@ public class TpchApplication implements CommandLineRunner {
                 if (!SchemaCheck.ready(jdbc, dialect(db), TABLES.keySet(), "tpch", db, "lineitem")) {
                     return;
                 }
-                log.warn("주의: 이 명령은 '인덱스 생성'과 '통계 갱신(ANALYZE)'을 함께 수행한다.");
-                log.warn("      두 효과를 분리하려면 analyze 명령으로 통계만 먼저 갱신하고 측정할 것.");
+                log.warn("注意: このコマンドは「インデックス作成」と「統計更新(ANALYZE)」を同時に行う。");
+                log.warn("      2つの効果を分離するには、analyze コマンドで統計だけを先に更新して測定すること。");
                 new SqlScriptRunner(jdbc).run(new ClassPathResource("sql/indexes-" + db + ".sql"));
             });
             case "analyze" -> withJdbc(db, jdbc ->
@@ -94,7 +94,7 @@ public class TpchApplication implements CommandLineRunner {
                 withJdbc(db, jdbc -> {
                     DelimitedFileLoader loader = new DelimitedFileLoader(jdbc, dialect(db), '|', batch);
                     TABLES.forEach((table, cols) -> {
-                        // dbgen -C n -S i 로 쪼개진 lineitem.tbl.1 같은 파일도 모두 적재
+                        // dbgen -C n -S i で分割された lineitem.tbl.1 のようなファイルもすべてロード
                         java.util.List<Path> files = DataFiles.findTbl(dir, table);
                         if (files.isEmpty()) {
                             log.warn("Skip {} (no {}.tbl in {})", table, table, dir);
@@ -127,12 +127,12 @@ public class TpchApplication implements CommandLineRunner {
             default -> log.info("""
 
                     Commands:
-                      generate --sf=0.1 --dir=./data/tpch        데이터 파일(.tbl) 생성
-                      schema   --db=postgres|mysql               스키마 생성(DROP 후 재생성, 인덱스 없음)
-                      load     --db=postgres|mysql --dir=...     데이터 적재
-                      analyze  --db=postgres|mysql               통계만 갱신 (인덱스 효과와 분리 측정용)
-                      vacuum   --db=postgres|mysql               VACUUM ANALYZE (통계 + visibility map)
-                      index    --db=postgres|mysql               PK/보조 인덱스 생성 + 통계 갱신
+                      generate --sf=0.1 --dir=./data/tpch        データファイル(.tbl)生成
+                      schema   --db=postgres|mysql               スキーマ作成(DROP 後に再作成、インデックスなし)
+                      load     --db=postgres|mysql --dir=...     データロード
+                      analyze  --db=postgres|mysql               統計のみ更新 (インデックス効果と分離して測定する用)
+                      vacuum   --db=postgres|mysql               VACUUM ANALYZE (統計 + visibility map)
+                      index    --db=postgres|mysql               PK/補助インデックス作成 + 統計更新
                       run      --db=... [--query=q03] [--warmup=1] [--iterations=3] [--explain=true]
                     """);
         }

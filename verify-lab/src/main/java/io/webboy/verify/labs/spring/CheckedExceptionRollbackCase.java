@@ -30,12 +30,12 @@ public class CheckedExceptionRollbackCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "@Transactional 은 어떤 예외에서 롤백합니까?";
+        return "@Transactional はどの例外でロールバックしますか？";
     }
 
     @Override
     public String claim() {
-        return "기본은 RuntimeException/Error 만 롤백이고, checked 예외는 커밋된다 — rollbackFor 로 명시해야 한다";
+        return "既定では RuntimeException/Error のみロールバックし、checked 例外はコミットされる — rollbackFor で明示する必要がある";
     }
 
     @Override
@@ -46,35 +46,35 @@ public class CheckedExceptionRollbackCase extends VerificationCase {
         try {
             service.writeThenThrowChecked(checkedText);
         } catch (Exception ignored) {
-            // 기대된 예외
+            // 想定どおりの例外
         }
 
         String rollbackForText = "rollbackfor-" + tag;
         try {
             service.writeThenThrowCheckedWithRollbackFor(rollbackForText);
         } catch (Exception ignored) {
-            // 기대된 예외
+            // 想定どおりの例外
         }
 
         String runtimeText = "runtime-" + tag;
         try {
             service.writeThenThrowRuntime(runtimeText);
         } catch (RuntimeException ignored) {
-            // 기대된 예외
+            // 想定どおりの例外
         }
 
         long checkedCount = notes.countByText(checkedText);
         long rollbackForCount = notes.countByText(rollbackForText);
         long runtimeCount = notes.countByText(runtimeText);
 
-        evidence.fact("checked 예외 후 남은 행", checkedCount);
-        evidence.fact("rollbackFor=Exception 후 남은 행", rollbackForCount);
-        evidence.fact("RuntimeException 후 남은 행", runtimeCount);
+        evidence.fact("checked 例外後に残った行", checkedCount);
+        evidence.fact("rollbackFor=Exception 後に残った行", rollbackForCount);
+        evidence.fact("RuntimeException 後に残った行", runtimeCount);
 
-        evidence.expectEquals("checked 예외는 롤백되지 않고 커밋된다", 1L, checkedCount);
-        evidence.expectEquals("rollbackFor 지정 시 checked 예외도 롤백된다", 0L, rollbackForCount);
-        evidence.expectEquals("RuntimeException 은 기본 롤백 대상이다", 0L, runtimeCount);
+        evidence.expectEquals("checked 例外はロールバックされずコミットされる", 1L, checkedCount);
+        evidence.expectEquals("rollbackFor を指定すると checked 例外もロールバックされる", 0L, rollbackForCount);
+        evidence.expectEquals("RuntimeException は既定のロールバック対象だ", 0L, runtimeCount);
 
-        evidence.note("Spring 이 checked 예외를 '비즈니스 예외 = 복구 가능'으로 간주하기 때문이며, JTA/EJB 관례를 따른 것이다.");
+        evidence.note("Spring が checked 例外を「業務例外 = 回復可能」とみなすためで、JTA/EJB の慣例に従ったものだ。");
     }
 }

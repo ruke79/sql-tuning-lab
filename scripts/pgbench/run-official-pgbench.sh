@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# 공식 pgbench 실행 (docker 컨테이너 내장 pgbench 사용)
-# 사용법:
-#   ./run-official-pgbench.sh init 10        # scale 10 (accounts 100만 건) 초기화
-#   ./run-official-pgbench.sh init 1000      # scale 1000 (accounts 1억 건, ~15GB) ← 표 기준
-#   ./run-official-pgbench.sh run 8 30       # 8 clients, 30초
+# 公式 pgbench 実行 (docker コンテナ内蔵の pgbench を使用)
+# 使い方:
+#   ./run-official-pgbench.sh init 10        # scale 10 (accounts 100万件) 初期化
+#   ./run-official-pgbench.sh init 1000      # scale 1000 (accounts 1億件, ~15GB) ← 表の基準
+#   ./run-official-pgbench.sh run 8 30       # 8 clients, 30秒
 set -euo pipefail
 
 CMD="${1:-run}"

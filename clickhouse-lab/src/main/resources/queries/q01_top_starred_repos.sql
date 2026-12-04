@@ -1,5 +1,5 @@
--- 별(WatchEvent) 많이 받은 리포 Top 20
--- 튜닝 포인트: ORDER BY 선두 컬럼(event_type) 필터 → granule pruning 관찰
+-- スター(WatchEvent)を多く獲得したリポジトリ Top 20
+-- チューニングポイント: ORDER BY 先頭カラム(event_type)のフィルタ → granule pruning を観察
 select repo_name, count() as stars
 from gharchive.github_events
 where event_type = 'WatchEvent'

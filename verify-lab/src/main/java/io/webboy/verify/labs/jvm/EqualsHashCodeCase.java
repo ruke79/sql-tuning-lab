@@ -11,7 +11,7 @@ import java.util.Set;
 @Component
 public class EqualsHashCodeCase extends VerificationCase {
 
-    /** equals 는 재정의했지만 hashCode 는 하지 않은 잘못된 클래스. */
+    /** equals はオーバーライドしたが hashCode はしていない誤ったクラス。 */
     static final class EqualsOnly {
         private final String value;
 
@@ -25,7 +25,7 @@ public class EqualsHashCodeCase extends VerificationCase {
         }
     }
 
-    /** 해시 계산에 쓰이는 필드가 가변인 클래스. */
+    /** ハッシュ計算に使うフィールドが可変なクラス。 */
     static final class MutableKey {
         private int value;
 
@@ -60,12 +60,12 @@ public class EqualsHashCodeCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "equals 만 재정의하고 hashCode 를 재정의하지 않으면 어떤 문제가 생깁니까?";
+        return "equals だけオーバーライドして hashCode をオーバーライドしないと、どんな問題が起きますか?";
     }
 
     @Override
     public String claim() {
-        return "해시 기반 컬렉션이 버킷을 잘못 찾아 중복 저장/조회 실패가 발생한다. 키 필드가 가변이어도 같은 문제가 생긴다";
+        return "ハッシュベースのコレクションがバケットを誤って探し、重複保存や検索失敗が起きる。キーのフィールドが可変でも同じ問題が起きる";
     }
 
     @Override
@@ -83,19 +83,19 @@ public class EqualsHashCodeCase extends VerificationCase {
         boolean foundAfterMutation = mutableSet.contains(key);
         boolean stillIterable = mutableSet.iterator().hasNext();
 
-        evidence.fact("equals 만 재정의 — 같은 값 2개 넣은 뒤 size", brokenSet.size());
-        evidence.fact("equals 만 재정의 — contains 결과", brokenContains);
-        evidence.fact("가변 키 — 변경 전 contains", foundBeforeMutation);
-        evidence.fact("가변 키 — 변경 후 contains", foundAfterMutation);
-        evidence.fact("가변 키 — 원소는 여전히 남아 있는가", stillIterable);
+        evidence.fact("equals のみオーバーライド — 同じ値を 2 つ入れた後の size", brokenSet.size());
+        evidence.fact("equals のみオーバーライド — contains の結果", brokenContains);
+        evidence.fact("可変キー — 変更前の contains", foundBeforeMutation);
+        evidence.fact("可変キー — 変更後の contains", foundAfterMutation);
+        evidence.fact("可変キー — 要素はまだ残っているか", stillIterable);
 
-        evidence.expectEquals("hashCode 미재정의 시 논리적으로 같은 객체가 중복 저장된다", 2, brokenSet.size());
-        evidence.expect("hashCode 미재정의 시 contains 가 실패한다", !brokenContains);
-        evidence.expect("삽입 직후에는 조회된다", foundBeforeMutation);
-        evidence.expect("키 필드를 바꾸면 자기 자신도 못 찾는다", !foundAfterMutation);
-        evidence.expect("원소는 사라지지 않고 유령처럼 남는다", stillIterable);
+        evidence.expectEquals("hashCode を未オーバーライドだと、論理的に同じオブジェクトが重複保存される", 2, brokenSet.size());
+        evidence.expect("hashCode を未オーバーライドだと contains が失敗する", !brokenContains);
+        evidence.expect("挿入直後は検索できる", foundBeforeMutation);
+        evidence.expect("キーのフィールドを変えると自分自身も見つけられない", !foundAfterMutation);
+        evidence.expect("要素は消えずに幽霊のように残る", stillIterable);
 
-        evidence.note("JPA 엔티티에서 흔한 사고다 — 생성 시 null 이던 @Id 를 hashCode 에 쓰면 영속화 후 Set 에서 사라진다.");
-        evidence.note("해시 컬렉션의 키는 불변으로 만드는 것이 원칙이다.");
+        evidence.note("JPA エンティティでよくある事故だ — 生成時に null だった @Id を hashCode に使うと、永続化後に Set から消える。");
+        evidence.note("ハッシュコレクションのキーは不変にするのが原則である。");
     }
 }

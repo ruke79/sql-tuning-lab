@@ -6,8 +6,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 분기문이 한 줄도 없는 라우터.
- * Spring 이 {@code Map<빈이름, PaymentStrategy>} 로 모든 구현체를 주입해 준다.
+ * 分岐文が一行もないルーター。
+ * Spring が {@code Map<Bean名, PaymentStrategy>} として全実装を注入してくれる。
  */
 @Service
 public class PaymentRouter {
@@ -21,7 +21,7 @@ public class PaymentRouter {
     public String pay(String type, long amount) {
         PaymentStrategy strategy = strategies.get(type);
         if (strategy == null) {
-            throw new IllegalArgumentException("지원하지 않는 결제 수단: " + type);
+            throw new IllegalArgumentException("未対応の決済手段: " + type);
         }
         return strategy.pay(amount);
     }

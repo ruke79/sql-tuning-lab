@@ -11,14 +11,14 @@ import java.sql.SQLException;
 import java.util.List;
 
 /**
- * Q126 — 멀티테넌트 SaaS 의 풀 모델에서 가장 무서운 것은 개발자가 {@code WHERE tenant_id} 를
- * 한 번 빼먹는 것이다. 그 실수를 사람의 주의력이 아니라 <b>DB 가 막아 준다</b>는 것을 확인한다.
+ * Q126 — マルチテナント SaaS のプールモデルで最も怖いのは、開発者が {@code WHERE tenant_id} を
+ * 一度書き忘れることだ。そのミスを人の注意力ではなく <b>DB が防いでくれる</b>ことを確認する。
  *
- * <p>PostgreSQL 의 Row-Level Security 는 정책에 맞지 않는 행을 아예 보여주지 않는다.
- * 조건을 빼먹은 전체 조회(`SELECT * FROM ...`)를 그대로 날려도 자기 테넌트 행만 돌아온다.
+ * <p>PostgreSQL の Row-Level Security はポリシーに合わない行をそもそも見せない。
+ * 条件を書き忘れた全件取得(`SELECT * FROM ...`)をそのまま投げても、自テナントの行だけが返る。
  *
- * <p>주의: 슈퍼유저와 테이블 소유자는 기본적으로 RLS 를 우회한다. 그래서 이 케이스는
- * 일반 롤을 만들어 {@code SET ROLE} 로 갈아탄 뒤 관측한다 — 애플리케이션이 붙는 방식과 같다.
+ * <p>注意: スーパーユーザーとテーブル所有者はデフォルトで RLS を迂回する。そのためこのケースは
+ * 一般ロールを作って {@code SET ROLE} で切り替えてから観測する — アプリケーションが接続する方式と同じだ。
  */
 @Component
 public class RowLevelSecurityCase extends VerificationCase {
@@ -45,12 +45,12 @@ public class RowLevelSecurityCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "멀티테넌트 SaaS 에서 테넌트 간 데이터 유출을 어떻게 막습니까?";
+        return "マルチテナント SaaS でテナント間のデータ漏洩をどう防ぎますか?";
     }
 
     @Override
     public String claim() {
-        return "풀 모델(같은 테이블 + tenant_id)의 진짜 위험은 WHERE 절 누락이다. PostgreSQL 의 Row-Level Security 를 켜면 조건을 빼먹은 조회에도 자기 테넌트 행만 돌아오고, 남의 테넌트 행은 UPDATE·DELETE 도 되지 않는다 — 애플리케이션 버그가 있어도 DB 가 마지막 방파제가 된다";
+        return "プールモデル(同一テーブル + tenant_id)の本当のリスクは WHERE 句の書き忘れだ。PostgreSQL の Row-Level Security を有効にすると、条件を書き忘れた取得でも自テナントの行だけが返り、他テナントの行は UPDATE・DELETE もできない — アプリケーションにバグがあっても DB が最後の防波堤になる";
     }
 
     @Override
@@ -60,7 +60,7 @@ public class RowLevelSecurityCase extends VerificationCase {
         }
 
         try (Connection connection = dataSource.getConnection()) {
-            // RLS 없이: 조건을 빼먹으면 전 테넌트가 다 보인다
+            // RLS なし: 条件を書き忘れると全テナントが見える
             long withoutRls = countAll(connection, null);
 
             jdbc.execute("ALTER TABLE tenant_demo ENABLE ROW LEVEL SECURITY");
@@ -75,29 +75,29 @@ public class RowLevelSecurityCase extends VerificationCase {
             long crossUpdate = updateOtherTenant(connection, "tenant-a");
             String leakedNames = namesVisible(connection, "tenant-a");
 
-            evidence.fact("전체 행 수 (테넌트 2개 × 2건)", withoutRls);
-            evidence.fact("RLS 없이 조건을 빼먹은 조회 결과 행 수", withoutRls);
-            evidence.fact("RLS 적용 + tenant-a 세션의 같은 조회 결과 행 수", tenantA);
-            evidence.fact("RLS 적용 + tenant-b 세션의 같은 조회 결과 행 수", tenantB);
-            evidence.fact("tenant-a 세션에서 보이는 값", leakedNames);
-            evidence.fact("tenant-a 세션이 tenant-b 행을 UPDATE 한 건수", crossUpdate);
+            evidence.fact("全行数 (テナント 2 つ × 2 件)", withoutRls);
+            evidence.fact("RLS なしで条件を書き忘れた取得結果の行数", withoutRls);
+            evidence.fact("RLS 適用 + tenant-a セッションでの同じ取得結果の行数", tenantA);
+            evidence.fact("RLS 適用 + tenant-b セッションでの同じ取得結果の行数", tenantB);
+            evidence.fact("tenant-a セッションから見える値", leakedNames);
+            evidence.fact("tenant-a セッションが tenant-b の行を UPDATE した件数", crossUpdate);
 
-            evidence.expectEquals("RLS 가 없으면 조건 누락 시 전 테넌트가 노출된다", 4L, withoutRls);
-            evidence.expectEquals("RLS 를 켜면 조건을 빼먹어도 자기 테넌트 행만 보인다", 2L, tenantA);
-            evidence.expectEquals("다른 테넌트 세션도 자기 것만 본다", 2L, tenantB);
-            evidence.expect("남의 테넌트 행은 보이지도 않으므로 UPDATE 도 0건이다", crossUpdate == 0);
-            evidence.expect("조회 결과에 남의 테넌트 값이 섞이지 않는다", !leakedNames.contains("b-"));
+            evidence.expectEquals("RLS がなければ条件漏れ時に全テナントが露出する", 4L, withoutRls);
+            evidence.expectEquals("RLS を有効にすると条件を書き忘れても自テナントの行だけが見える", 2L, tenantA);
+            evidence.expectEquals("別テナントのセッションも自分の行だけを見る", 2L, tenantB);
+            evidence.expect("他テナントの行は見えすらしないので UPDATE も 0 件だ", crossUpdate == 0);
+            evidence.expect("取得結果に他テナントの値が混ざらない", !leakedNames.contains("b-"));
         } finally {
             cleanup();
         }
 
-        evidence.note("RLS 는 애플리케이션 코드를 신뢰하지 않는 다층 방어다. ORM 이 만든 쿼리든 수기 SQL 이든, 심지어 운영자가 psql 로 붙어도(슈퍼유저가 아니라면) 같은 정책이 적용된다.");
-        evidence.note("세션 변수(current_setting('app.tenant_id'))는 커넥션 풀에서 재사용되므로, 커넥션을 빌릴 때마다 SET 하고 반납 전에 RESET 하는 규율이 필요하다 — 안 그러면 이전 요청의 테넌트가 새 요청에 남는다(CON-04 의 ThreadLocal 누수와 같은 구조다).");
-        evidence.note("슈퍼유저와 BYPASSRLS 권한을 가진 롤은 정책을 우회한다. 애플리케이션 계정은 반드시 일반 롤이어야 하고, 소유자까지 막으려면 FORCE ROW LEVEL SECURITY 가 필요하다.");
-        evidence.note("성능은 공짜가 아니다 — 정책 조건이 모든 쿼리에 AND 로 붙으므로 tenant_id 를 선두로 한 복합 인덱스(DB-14)가 사실상 필수다.");
+        evidence.note("RLS はアプリケーションコードを信頼しない多層防御だ。ORM が生成したクエリでも手書き SQL でも、さらには運用者が psql で接続しても(スーパーユーザーでなければ)同じポリシーが適用される。");
+        evidence.note("セッション変数(current_setting('app.tenant_id'))はコネクションプールで再利用されるため、コネクションを借りるたびに SET し、返却前に RESET する規律が必要だ — さもないと前のリクエストのテナントが新しいリクエストに残る(CON-04 の ThreadLocal リークと同じ構造だ)。");
+        evidence.note("スーパーユーザーと BYPASSRLS 権限を持つロールはポリシーを迂回する。アプリケーションのアカウントは必ず一般ロールでなければならず、所有者まで防ぐには FORCE ROW LEVEL SECURITY が必要だ。");
+        evidence.note("性能はタダではない — ポリシー条件がすべてのクエリに AND で付くため、tenant_id を先頭にした複合インデックス(DB-14)が事実上必須だ。");
     }
 
-    /** 테스트용 일반 롤과 데이터를 만든다. 권한이 없으면 판정하지 않고 INCONCLUSIVE 로 남긴다. */
+    /** テスト用の一般ロールとデータを作る。権限がなければ判定せず INCONCLUSIVE として残す。 */
     private boolean prepare(Evidence evidence) {
         try {
             jdbc.execute("DROP TABLE IF EXISTS tenant_demo");
@@ -109,21 +109,21 @@ public class RowLevelSecurityCase extends VerificationCase {
                     + "CREATE ROLE " + APP_ROLE + " NOLOGIN; END IF; END $$");
             return true;
         } catch (Exception e) {
-            evidence.fact("준비 단계 실패", e.getClass().getSimpleName() + ": " + e.getMessage());
-            evidence.expectFlaky("RLS 검증에는 롤 생성 권한이 필요하다 — 이 계정에는 없다", false);
-            evidence.note("compose.yaml 의 계정(POSTGRES_USER)은 슈퍼유저라 이 케이스가 돈다. 직접 띄운 DB 에서 일반 계정을 쓰면 판정하지 않고 넘어간다.");
+            evidence.fact("準備段階の失敗", e.getClass().getSimpleName() + ": " + e.getMessage());
+            evidence.expectFlaky("RLS の検証にはロール作成権限が必要だ — このアカウントにはない", false);
+            evidence.note("compose.yaml のアカウント(POSTGRES_USER)はスーパーユーザーなのでこのケースは動く。自前で立てた DB で一般アカウントを使うと判定せずに飛ばす。");
             return false;
         }
     }
 
-    /** 조건을 일부러 빼먹은 조회. tenantId 가 있으면 RLS 정책이 적용되는 일반 롤로 실행한다. */
+    /** 条件をわざと書き忘れた取得。tenantId があれば RLS ポリシーが適用される一般ロールで実行する。 */
     private long countAll(Connection connection, String tenantId) throws SQLException {
         try (var statement = connection.createStatement()) {
             if (tenantId != null) {
                 statement.execute("SET app.tenant_id = '" + tenantId + "'");
                 statement.execute("SET ROLE " + APP_ROLE);
             }
-            try (var rs = statement.executeQuery("SELECT count(*) FROM tenant_demo")) {   // WHERE 절 없음
+            try (var rs = statement.executeQuery("SELECT count(*) FROM tenant_demo")) {   // WHERE 句なし
                 rs.next();
                 return rs.getLong(1);
             } finally {
@@ -165,7 +165,7 @@ public class RowLevelSecurityCase extends VerificationCase {
             jdbc.execute("DROP TABLE IF EXISTS tenant_demo");
             jdbc.execute("DROP ROLE IF EXISTS " + APP_ROLE);
         } catch (Exception ignored) {
-            // 뒷정리 실패는 판정에 영향을 주지 않는다
+            // 後片付けの失敗は判定に影響しない
         }
     }
 }

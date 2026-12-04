@@ -26,12 +26,12 @@ public class DeadlockDetectionCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "데드락은 어떻게 발생하고 운영 중에 어떻게 탐지·예방합니까?";
+        return "デッドロックはどのように発生し、運用中にどう検知・予防しますか？";
     }
 
     @Override
     public String claim() {
-        return "락 획득 순서가 엇갈리면 데드락이 난다. ThreadMXBean 으로 탐지 가능하며, 락 순서를 통일하면 예방된다";
+        return "ロックの取得順序が食い違うとデッドロックが起きる。ThreadMXBean で検知でき、ロック順序を統一すれば予防できる";
     }
 
     @Override
@@ -66,18 +66,18 @@ public class DeadlockDetectionCase extends VerificationCase {
         boolean recovered = !t1.isAlive() && !t2.isAlive();
         long orderedElapsed = runWithConsistentLockOrder();
 
-        evidence.fact("탐지된 데드락 스레드 수", deadlockedCount);
-        evidence.fact("인터럽트로 t1 회복", interrupted1.get());
-        evidence.fact("인터럽트로 t2 회복", interrupted2.get());
-        evidence.fact("락 순서 통일 버전 소요(ms)", orderedElapsed);
+        evidence.fact("検知されたデッドロックスレッド数", deadlockedCount);
+        evidence.fact("割り込みで t1 が回復", interrupted1.get());
+        evidence.fact("割り込みで t2 が回復", interrupted2.get());
+        evidence.fact("ロック順序統一版の所要時間(ms)", orderedElapsed);
 
-        evidence.expectFlaky("ThreadMXBean 이 데드락 스레드 2개를 탐지한다", deadlockedCount >= 2);
-        evidence.expect("lockInterruptibly 를 쓰면 인터럽트로 회복할 수 있다", recovered);
-        evidence.expect("락 순서를 통일하면 데드락 없이 완료된다", orderedElapsed < 3_000);
+        evidence.expectFlaky("ThreadMXBean がデッドロックスレッド 2 つを検知する", deadlockedCount >= 2);
+        evidence.expect("lockInterruptibly を使えば割り込みで回復できる", recovered);
+        evidence.expect("ロック順序を統一すればデッドロックなしで完了する", orderedElapsed < 3_000);
 
-        evidence.note("synchronized 로 걸린 데드락은 인터럽트로 풀 수 없다 — 그래서 회복 가능성이 필요하면 ReentrantLock 을 쓴다.");
-        evidence.note("운영 탐지 수단: jstack 의 'Found one Java-level deadlock', JMX ThreadMXBean, Micrometer JvmThreadDeadlockMetrics.");
-        evidence.note("예방의 정석은 탐지가 아니라 '모든 코드가 같은 순서로 락을 잡게 하는 것' 또는 tryLock 타임아웃이다.");
+        evidence.note("synchronized で起きたデッドロックは割り込みでは解けない — だから回復可能性が必要なら ReentrantLock を使う。");
+        evidence.note("運用での検知手段: jstack の 'Found one Java-level deadlock'、JMX ThreadMXBean、Micrometer JvmThreadDeadlockMetrics。");
+        evidence.note("予防の定石は検知ではなく「すべてのコードが同じ順序でロックを取るようにすること」または tryLock のタイムアウトだ。");
     }
 
     private Thread crossLockThread(String name, ReentrantLock first, ReentrantLock second,

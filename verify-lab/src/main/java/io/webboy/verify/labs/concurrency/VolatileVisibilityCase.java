@@ -11,17 +11,17 @@ public class VolatileVisibilityCase extends VerificationCase {
 
     private static final long DEADLINE_MILLIS = 3_000L;
     /**
-     * 신호를 늦게 보낼수록 스핀 루프가 컴파일될 시간이 늘어난다.
-     * 300ms 로는 워밍업을 넣고도 8회 중 1회가 컴파일 전에 신호를 받아 재현에 실패했다.
+     * 信号を遅く送るほど、スピンループがコンパイルされる時間が増える。
+     * 300ms ではウォームアップを入れても 8 回中 1 回がコンパイル前に信号を受け取り、再現に失敗した。
      */
     private static final long SIGNAL_AFTER_MILLIS = 800L;
 
     /**
-     * 측정 전에 같은 루프를 한 번 돌려 JIT 이 컴파일하게 만든다.
+     * 測定前に同じループを一度回し、JIT にコンパイルさせる。
      *
-     * <p>이게 없으면 장비가 바쁠 때 <b>신호가 오는 300ms 안에 컴파일이 끝나지 않아</b>
-     * 인터프리터가 매번 필드를 다시 읽고, 그러면 일반 필드도 변경이 보여 '안 보인다'가 재현되지 않는다.
-     * 실제로 8회 중 2회가 그렇게 흔들렸고, 그때 관측값은 예외 없이 {@code plain = 300ms}(=신호 시각)였다.
+     * <p>これがないと、マシンが忙しいときに<b>信号が来る 300ms 以内にコンパイルが終わらず</b>、
+     * インタプリタが毎回フィールドを読み直すので、通常フィールドでも変更が見えて「見えない」が再現しない。
+     * 実際に 8 回中 2 回がそのようにぶれ、そのときの観測値は例外なく {@code plain = 300ms}(=信号時刻)だった。
      */
     private static final long WARMUP_MILLIS = 600L;
 
@@ -40,12 +40,12 @@ public class VolatileVisibilityCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "volatile 은 무엇을 보장하고 무엇을 보장하지 않습니까?";
+        return "volatile は何を保証し、何を保証しませんか?";
     }
 
     @Override
     public String claim() {
-        return "volatile 은 가시성과 재정렬 금지를 보장한다(원자성은 아니다). 일반 필드는 다른 스레드에서 변경이 보이지 않을 수 있다";
+        return "volatile は可視性と並べ替え禁止を保証する(原子性ではない)。通常フィールドは別スレッドから変更が見えないことがある";
     }
 
     @Override
@@ -55,7 +55,7 @@ public class VolatileVisibilityCase extends VerificationCase {
 
     @Override
     protected void verify(Evidence evidence) throws Exception {
-        // 신호를 보내지 않고 한 번씩 돌려 두 루프를 컴파일시킨다(위 WARMUP_MILLIS 설명 참고).
+        // 信号を送らずに一度ずつ回し、2 つのループをコンパイルさせる(上の WARMUP_MILLIS の説明を参照)。
         long warmupPlain = spin(false, WARMUP_MILLIS, false);
         long warmupVolatile = spin(true, WARMUP_MILLIS, false);
 
@@ -68,25 +68,25 @@ public class VolatileVisibilityCase extends VerificationCase {
         boolean plainStoppedEarly = plainElapsed < DEADLINE_MILLIS - 500;
         boolean volatileStoppedEarly = volatileElapsed < DEADLINE_MILLIS - 500;
 
-        evidence.fact("워밍업 스핀(ms) — 일반 / volatile", warmupPlain + " / " + warmupVolatile);
-        evidence.fact("일반 필드 루프 종료까지(ms)", plainElapsed);
-        evidence.fact("volatile 필드 루프 종료까지(ms)", volatileElapsed);
-        evidence.fact("타임아웃 한계(ms)", DEADLINE_MILLIS);
-        evidence.fact("신호 시각(ms)", SIGNAL_AFTER_MILLIS);
-        evidence.fact("일반 필드가 신호를 받았는가", plainStoppedEarly);
+        evidence.fact("ウォームアップのスピン(ms) — 通常 / volatile", warmupPlain + " / " + warmupVolatile);
+        evidence.fact("通常フィールドのループ終了まで(ms)", plainElapsed);
+        evidence.fact("volatile フィールドのループ終了まで(ms)", volatileElapsed);
+        evidence.fact("タイムアウト上限(ms)", DEADLINE_MILLIS);
+        evidence.fact("信号時刻(ms)", SIGNAL_AFTER_MILLIS);
+        evidence.fact("通常フィールドが信号を受け取ったか", plainStoppedEarly);
 
-        evidence.expect("volatile 필드 변경은 다른 스레드에 즉시 보인다", volatileStoppedEarly);
-        evidence.expectFlaky("일반 필드는 변경이 보이지 않아 루프가 타임아웃까지 돈다", !plainStoppedEarly);
+        evidence.expect("volatile フィールドの変更は別スレッドからすぐ見える", volatileStoppedEarly);
+        evidence.expectFlaky("通常フィールドは変更が見えず、ループがタイムアウトまで回る", !plainStoppedEarly);
 
-        evidence.note("이 결과는 JIT 최적화(호이스팅) 여부에 달려 있다 — 인터프리터 모드나 짧은 실행에서는 보일 수도 있다. 그래서 이 케이스는 측정 전에 같은 루프를 " + WARMUP_MILLIS + "ms 돌려 컴파일을 끝내 둔다. 워밍업을 빼면 장비가 바쁠 때 신호(" + SIGNAL_AFTER_MILLIS + "ms)보다 컴파일이 늦어, 일반 필드인데도 변경이 보여 재현이 실패한다 — 실제로 8회 중 2회가 그랬고 그때 값은 정확히 " + SIGNAL_AFTER_MILLIS + "ms 였다.");
-        evidence.note("뒤집어 말하면, 이 '안 보임'은 JVM 이 보장하는 동작이 아니라 **최적화가 만들어 낸 관측 가능한 증상**이다. 그래서 판정을 `expectFlaky` 로 둔다 — 안 보이는 것이 재현되지 않았다고 해서 답변이 틀린 것은 아니다.");
-        evidence.note("'우연히 동작함'은 정확성 근거가 아니다. JMM 이 보장하지 않는 것에 의존하면 안 된다는 것이 이 실험의 요점이다.");
-        evidence.note("volatile 은 count++ 같은 복합 연산의 원자성은 보장하지 않는다 — CON-02 참고.");
+        evidence.note("この結果は JIT 最適化(ホイスティング)の有無に依存する — インタプリタモードや短い実行では見えることもある。そのためこのケースは測定前に同じループを " + WARMUP_MILLIS + "ms 回してコンパイルを済ませておく。ウォームアップを抜くと、マシンが忙しいときに信号(" + SIGNAL_AFTER_MILLIS + "ms)よりコンパイルが遅れ、通常フィールドなのに変更が見えて再現に失敗する — 実際に 8 回中 2 回そうなり、そのときの値はちょうど " + SIGNAL_AFTER_MILLIS + "ms だった。");
+        evidence.note("裏を返せば、この「見えない」は JVM が保証する動作ではなく、**最適化が生んだ観測可能な症状**である。そのため判定を `expectFlaky` にしている — 見えない現象が再現しなかったからといって回答が誤りなわけではない。");
+        evidence.note("「たまたま動く」は正しさの根拠ではない。JMM が保証しないものに依存してはならない、というのがこの実験の要点である。");
+        evidence.note("volatile は count++ のような複合演算の原子性は保証しない — CON-02 参照。");
     }
 
     /**
-     * @param durationMillis 스핀 상한
-     * @param signal         {@link #SIGNAL_AFTER_MILLIS} 뒤에 플래그를 내릴지 (워밍업에서는 내리지 않는다)
+     * @param durationMillis スピンの上限
+     * @param signal         {@link #SIGNAL_AFTER_MILLIS} の後にフラグを下ろすか(ウォームアップでは下ろさない)
      */
     private long spin(boolean useVolatile, long durationMillis, boolean signal) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(durationMillis);
@@ -102,7 +102,7 @@ public class VolatileVisibilityCase extends VerificationCase {
                 }
             }
             if (spins < 0) {
-                throw new IllegalStateException("최적화 방지용 — 도달하지 않는다");
+                throw new IllegalStateException("最適化防止用 — 到達しない");
             }
         }, "visibility-spinner");
         spinner.setDaemon(true);

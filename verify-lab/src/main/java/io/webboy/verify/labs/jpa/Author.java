@@ -20,7 +20,7 @@ public class Author {
 
     private String name;
 
-    /** N+1 재현용: BatchSize 를 일부러 걸지 않는다. */
+    /** N+1 再現用: BatchSize をあえて付けない。 */
     @OneToMany(mappedBy = "author", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private List<Book> books = new ArrayList<>();
 

@@ -13,19 +13,19 @@ import java.time.LocalDate;
 import java.util.Random;
 
 /**
- * TPC-H 스타일 데이터 생성기 (Java 구현).
+ * TPC-H スタイルのデータ生成器 (Java 実装)。
  *
- * 공식 dbgen과 동일한 테이블 구조/행수 비율('|' 구분 .tbl)을 만들지만,
- * 값의 분포는 단순화된 근사치다. 실행계획/인덱스/조인 튜닝 실습에는 충분하며,
- * 공식 감사 수준의 데이터가 필요하면 scripts/tpch/gen-official-dbgen.sh 를 사용한다.
+ * 公式 dbgen と同じテーブル構造/行数比率('|' 区切り .tbl)を作るが、
+ * 値の分布は単純化した近似である。実行計画/インデックス/結合チューニングの演習には十分であり、
+ * 公式監査レベルのデータが必要なら scripts/tpch/gen-official-dbgen.sh を使う。
  *
- * 행수 공식 (SF = scale factor):
+ * 行数の公式 (SF = scale factor):
  *   region 5, nation 25, supplier 10K*SF, customer 150K*SF,
  *   part 200K*SF, partsupp 800K*SF, orders 1.5M*SF, lineitem ≈ 6M*SF
  *
- * SF=1   → lineitem 약 600만 건 (~1GB)
- * SF=17  → lineitem 약 1억 건
- * SF=100 → lineitem 약 6억 건 (~100GB, 공식 dbgen 권장)
+ * SF=1   → lineitem 約 600万件 (~1GB)
+ * SF=17  → lineitem 約 1億件
+ * SF=100 → lineitem 約 6億件 (~100GB、公式 dbgen 推奨)
  */
 public class TpchDataGenerator {
 
@@ -178,7 +178,7 @@ public class TpchDataGenerator {
                 String type = TYPE_SYLLABLE1[rnd.nextInt(TYPE_SYLLABLE1.length)] + " "
                         + TYPE_SYLLABLE2[rnd.nextInt(TYPE_SYLLABLE2.length)] + " "
                         + TYPE_SYLLABLE3[rnd.nextInt(TYPE_SYLLABLE3.length)];
-                // 공식 retail price 공식
+                // 公式の retail price 計算式
                 long price = (90_000 + (k % 20_001) + 100 * (k % 1_000));
                 row(w, k, name,
                         String.format("Manufacturer#%d", mfgr),
@@ -198,7 +198,7 @@ public class TpchDataGenerator {
             Random rnd = new Random(66);
             for (long p = 1; p <= parts; p++) {
                 for (int i = 0; i < 4; i++) {
-                    // 공식 dbgen의 supplier 분산 공식
+                    // 公式 dbgen の supplier 分散の計算式
                     long s = (p + i * (suppliers / 4 + (p - 1) / suppliers)) % suppliers + 1;
                     row(w, p, s,
                             1 + rnd.nextInt(9999),

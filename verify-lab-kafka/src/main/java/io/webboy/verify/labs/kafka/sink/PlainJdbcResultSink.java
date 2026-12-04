@@ -14,13 +14,13 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * Kafka 검증 결과를 verify-lab 과 <b>같은</b> {@code verify_result} 테이블에 적재한다.
- * Grafana 대시보드의 모든 패널이 category 로 묶으므로, 이 모듈의 "kafka" 분류는
- * 대시보드 수정 없이 그대로 나타난다.
+ * Kafka の検証結果を verify-lab と<b>同じ</b> {@code verify_result} テーブルにロードする。
+ * Grafana ダッシュボードのすべてのパネルが category でまとめるので、このモジュールの "kafka" 分類は
+ * ダッシュボードを修正せずにそのまま表示される。
  *
- * <p>verify-lab 의 sink 와 달리 Spring DataSource 를 쓰지 않는다 — 이 모듈은 브로커가 없어도
- * 컨텍스트가 떠야 해서 DataSourceAutoConfiguration 을 꺼 두었기 때문이다(application.yml 참고).
- * 그래서 DriverManager 로 직접 붙고, DB 가 없으면 경고만 남기고 삼킨다.
+ * <p>verify-lab の sink と違い Spring DataSource を使わない — このモジュールはブローカーがなくても
+ * コンテキストが起動する必要があるため、DataSourceAutoConfiguration を無効にしているからである(application.yml 参照)。
+ * そのため DriverManager で直接接続し、DB がなければ警告だけ残して握りつぶす。
  */
 @Component
 public class PlainJdbcResultSink {
@@ -82,13 +82,13 @@ public class PlainJdbcResultSink {
                 }
                 ps.executeBatch();
             }
-            log.info("verify_result 적재: run_id={} cases={} trigger={}", runId, results.size(), trigger);
+            log.info("verify_result ロード: run_id={} cases={} trigger={}", runId, results.size(), trigger);
         } catch (Exception e) {
-            log.warn("verify_result 적재 실패(검증 판정에는 영향 없음): {}", e.getMessage());
+            log.warn("verify_result ロード失敗(検証の判定には影響なし): {}", e.getMessage());
         }
     }
 
-    /** verify-lab 의 VerificationResultJdbcSink 와 동일한 DDL — 어느 쪽이 먼저 돌든 같은 테이블. */
+    /** verify-lab の VerificationResultJdbcSink と同じ DDL — どちらが先に動いても同じテーブル。 */
     private void ensureTable(Connection c) throws Exception {
         try (var st = c.createStatement()) {
             st.execute("""

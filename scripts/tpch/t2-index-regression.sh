@@ -1,34 +1,34 @@
 #!/usr/bin/env bash
-# §T-2 / §T-4 확장: **인덱스를 만들었더니 느려진 두 쿼리**를 해부한다.
+# §T-2 / §T-4 拡張: **インデックスを作ったら遅くなった2つのクエリ**を解剖する。
 #
-# SF=10(lineitem 6,000만) 에서 `index` 명령 전후를 비교했더니 둘이 뒤집혔다:
-#   q06  1,077ms → 2,477ms  (2.3배 악화)
-#   q13 11,489ms → 27,865ms (2.4배 악화)
-# 나머지는 같거나 좋아졌다(q09 13배, q05 1.8배, q18 1.7배 개선).
+# SF=10(lineitem 6,000万) で `index` コマンドの前後を比較したら、2つが逆転した:
+#   q06  1,077ms → 2,477ms  (2.3倍悪化)
+#   q13 11,489ms → 27,865ms (2.4倍悪化)
+# 残りは同じか良くなった(q09 13倍、q05 1.8倍、q18 1.7倍改善)。
 #
-# "인덱스를 만들면 빨라진다"가 깨지는 방식이 **둘 다 다르다.** 그게 이 실습의 주제다.
+# 「インデックスを作れば速くなる」が崩れる仕方が**2つとも違う。** それがこの実習のテーマである。
 #
-#   ① q06 — 선택도가 전환점 너머인데 옵티마이저가 인덱스를 골랐다.
-#            그리고 비트맵이 work_mem 을 넘겨 **lossy** 로 떨어져 재검사가 폭증했다.
-#            → 갈림길이 둘이다: "인덱스를 쓰지 마라" vs "인덱스를 제대로 쓰게 하라".
-#              둘은 다른 처방이므로 **둘 다 재야** 어느 쪽인지 안다.
-#   ② q13 — 인덱스가 조인 방식을 Hash → Merge 로 갈아치웠다.
-#            정렬을 공짜로 얻는 대신 orders 의 99% 를 **인덱스 순서로** 읽는다.
-#            buffers 가 30만 → 1,500만(48배). 규모를 키울수록 더 나빠진다.
-#   ③ 왜 거기인가 — 선택도와 접근량을 직접 계산해 표와 대조한다.
+#   ① q06 — 選択度が転換点の向こう側なのに、オプティマイザがインデックスを選んだ。
+#            さらにビットマップが work_mem を超えて **lossy** に落ち、再検査が爆増した。
+#            → 分岐が2つある: 「インデックスを使うな」 vs 「インデックスを正しく使わせろ」。
+#              両者は別の処方なので、**両方測って**初めてどちらかがわかる。
+#   ② q13 — インデックスが結合方式を Hash → Merge に差し替えた。
+#            ソートをタダで得る代わりに orders の 99% を**インデックス順に**読む。
+#            buffers が 30万 → 1,500万(48倍)。規模を大きくするほど悪くなる。
+#   ③ なぜそこなのか — 選択度とアクセス量を直接計算して表と照合する。
 #
-# **이 실습은 규모가 있어야 재현된다.** SF=0.5 에서는 lossy 비트맵도, 1,500만 buffers 도
-# 나오지 않는다. 그래서 스크립트는 시간뿐 아니라 **판정에 쓴 지표**(lossy 블록 수,
-# 재검사 행수, buffers, 계획 모양)를 같이 찍는다 — 자기 환경이 어느 구간인지 알 수 있게.
+# **この実習は規模がないと再現しない。** SF=0.5 では lossy ビットマップも 1,500万 buffers も
+# 出ない。そこでスクリプトは時間だけでなく**判定に使った指標**(lossy ブロック数、
+# 再検査行数、buffers、計画の形)も一緒に出力する — 自分の環境がどの区間かわかるように。
 #
-# 사용법:
-#   ./t2-index-regression.sh              # 전부 (SF=0.5 약 1분, SF=10 은 수 분)
-#   ONLY=1 ./t2-index-regression.sh       # q06 만
-#   ROUNDS=5 ./t2-index-regression.sh     # 반복 횟수(기본 3, 최소값을 쓴다)
-#   DROP=1 ./t2-index-regression.sh       # ②에서 idx_orders_custkey 를 실제로 지웠다 만든다
-#                                         #   (SF=10 이면 재생성에 수십 초 걸린다)
+# 使い方:
+#   ./t2-index-regression.sh              # 全部 (SF=0.5 で約1分、SF=10 は数分)
+#   ONLY=1 ./t2-index-regression.sh       # q06 のみ
+#   ROUNDS=5 ./t2-index-regression.sh     # 繰り返し回数(デフォルト 3、最小値を使う)
+#   DROP=1 ./t2-index-regression.sh       # ②で idx_orders_custkey を実際に消してから作り直す
+#                                         #   (SF=10 だと再作成に数十秒かかる)
 #
-# 선행 조건: tpch 적재 + **index 명령까지** 완료. 인덱스가 없으면 이 실습은 성립하지 않는다.
+# 前提条件: tpch のロード + **index コマンドまで**完了。インデックスがなければこの実習は成り立たない。
 set -uo pipefail
 
 ROUNDS="${ROUNDS:-3}"
@@ -40,11 +40,11 @@ PGUSER_="${PGUSER:-tuner}"
 DB=tpch
 
 want() { case "$ONLY" in *"$1"*) return 0;; *) return 1;; esac; }
-# 클라이언트가 호스트에 있을 수도, 컨테이너 안에만 있을 수도 있다. 없다고 그냥 두면
-# psql 호출이 전부 빈 값을 돌려주고, 그 빈 값이 **다른 진단으로 둔갑한다** —
-# 실제로 "psql: command not found" 뒤에 "lineitem 에 인덱스가 없습니다"가 찍혀,
-# 사용자가 멀쩡한 DB 에 index 를 다시 돌렸다. 그래서 여기서 갈라 두고,
-# 아래 pg_precheck 이 '클라이언트 없음'과 '접속 불가'와 '인덱스 없음'을 구분해 말한다.
+# クライアントはホストにある場合も、コンテナ内にしかない場合もある。ないのを放置すると
+# psql 呼び出しがすべて空値を返し、その空値が**別の診断にすり替わる** —
+# 実際に "psql: command not found" の後に「lineitem にインデックスがありません」が出て、
+# ユーザーが正常な DB に index を再実行した。そこでここで分岐させておき、
+# 下の pg_precheck が「クライアントなし」「接続不可」「インデックスなし」を区別して伝える。
 CONTAINER="${CONTAINER:-tuninglab-postgres}"
 if command -v psql >/dev/null 2>&1; then
   PG_VIA=host
@@ -58,27 +58,27 @@ else
   q()  { docker exec -i -e PGPASSWORD=tuner -e PGOPTIONS="${PGOPTIONS:-}" "$CONTAINER" psql -U "$PGUSER_" -d "$DB" -X -q -tAc "$1" 2>&1; }
   PGBENCH(){ docker exec -i -e PGPASSWORD=tuner -e PGOPTIONS="${PGOPTIONS:-}" "$CONTAINER" pgbench -U "$PGUSER_" "$@"; }
 fi
-# 진단을 섞지 않는다 — 원인마다 다른 문장을 준다.
+# 診断を混ぜない — 原因ごとに別の文を出す。
 pg_precheck() {
   if [ "$PG_VIA" = docker ] && ! command -v docker >/dev/null 2>&1; then
-    echo "  [중단] psql 도 docker 도 없습니다. 둘 중 하나:"
+    echo "  [中断] psql も docker もありません。どちらかを用意:"
     echo "         sudo apt install postgresql-client"
     echo "         docker compose -f docker/docker-compose.yml up -d postgres"
     exit 1
   fi
-  # 이 시점에 sql() 은 아직 정의 전일 수 있다(스크립트마다 순서가 다르다).
-  # 정의돼 있는 쪽을 골라 직접 찔러 본다.
+  # この時点で sql() はまだ定義前かもしれない(スクリプトごとに順序が違う)。
+  # 定義されている方を選んで直接叩いてみる。
   local ok=""
   if declare -f PSQL >/dev/null 2>&1; then ok=$(PSQL -tAc "SELECT 1" 2>/dev/null)
   elif declare -f q >/dev/null 2>&1;    then ok=$(q "SELECT 1" 2>/dev/null); fi
   if ! printf %s "$ok" | grep -q 1; then
-    echo "  [중단] PostgreSQL 에 접속할 수 없습니다 (경로: $PG_VIA)."
-    [ "$PG_VIA" = docker ] && echo "         docker start $CONTAINER   # 컨테이너 이름이 다르면 CONTAINER=... 로 준다"
+    echo "  [中断] PostgreSQL に接続できません (経路: $PG_VIA)。"
+    [ "$PG_VIA" = docker ] && echo "         docker start $CONTAINER   # コンテナ名が違うなら CONTAINER=... で渡す"
     echo "         ./scripts/restore-lab.sh --check"
     exit 1
   fi
 }
-# 컨테이너 경로에서는 -f 로 줄 파일이 **컨테이너 안에** 있어야 한다. 경로를 바꿔 준다.
+# コンテナ経路では -f で渡すファイルが**コンテナ内に**なければならない。パスを置き換える。
 pg_stage() {
   if [ "$PG_VIA" = host ]; then printf %s "$1"; return; fi
   docker cp "$1" "$CONTAINER:/tmp/$(basename "$1")" >/dev/null 2>&1
@@ -97,24 +97,24 @@ QDIR=""
 for CAND in "$HERE/../../tpch/src/main/resources/queries" "./tpch/src/main/resources/queries"; do
   [ -d "$CAND" ] && QDIR="$CAND" && break
 done
-[ -z "$QDIR" ] && { echo "queries 디렉터리를 찾을 수 없습니다."; exit 1; }
+[ -z "$QDIR" ] && { echo "queries ディレクトリが見つかりません。"; exit 1; }
 qfile() { grep -v '^\s*--' "$QDIR/$1.sql" | sed 's/;\s*$//' | tr '\n' ' '; }
 Q06=$(qfile q06); Q13=$(qfile q13)
 
 NLI=$(q "SELECT count(*) FROM lineitem")
-case "$NLI" in ''|*[!0-9]*) echo "tpch 를 읽지 못했습니다: $NLI"; exit 1;; esac
-[ "$NLI" -lt 100000 ] && { echo "  [중단] lineitem 이 ${NLI}행뿐입니다. 먼저 적재하세요."; exit 1; }
+case "$NLI" in ''|*[!0-9]*) echo "tpch を読めませんでした: $NLI"; exit 1;; esac
+[ "$NLI" -lt 100000 ] && { echo "  [中断] lineitem が ${NLI}行しかありません。先にロードしてください。"; exit 1; }
 
-# 이 실습은 **인덱스가 있어야** 성립한다. 없으면 '인덱스 때문에 느려졌다'를 잴 수 없다.
+# この実習は**インデックスがあって**初めて成り立つ。なければ「インデックスのせいで遅くなった」を測れない。
 HAS_SD=$(q "SELECT count(*) FROM pg_indexes WHERE indexname='idx_lineitem_shipdate'")
 HAS_CK=$(q "SELECT count(*) FROM pg_indexes WHERE indexname='idx_orders_custkey'")
 if [ "${HAS_SD:-0}" = "0" ] || [ "${HAS_CK:-0}" = "0" ]; then
-  echo "  [중단] 인덱스가 없습니다 (shipdate=${HAS_SD:-0} / orders_custkey=${HAS_CK:-0})."
+  echo "  [中断] インデックスがありません (shipdate=${HAS_SD:-0} / orders_custkey=${HAS_CK:-0})。"
   echo "         ./gradlew :tpch:bootRun --args=\"index --db=postgres\""
   exit 1
 fi
 
-# 측정: 서버가 보고한 Execution Time 의 N회 최소값. psql 호출마다 새 연결이라 SET 이 안 샌다.
+# 測定: サーバーが報告した Execution Time の N回最小値。psql 呼び出しごとに新しい接続なので SET が漏れない。
 plan() { q "$1 EXPLAIN (ANALYZE, BUFFERS, TIMING OFF) $2"; }
 best() {
   local b="" t
@@ -126,79 +126,79 @@ best() {
   done
   echo "${b:-?}"
 }
-# 계획에서 판정 지표를 뽑는다
+# 計画から判定指標を抜き出す
 node()   { echo "$1" | grep -oE "(Parallel )?(Bitmap Heap Scan|Seq Scan|Index Scan|Index Only Scan|Merge [A-Za-z]* ?Join|Hash [A-Za-z]* ?Join|Nested Loop)[^(]*" | head -1 | sed 's/ *$//'; }
 lossy()  { echo "$1" | grep -oE "lossy=[0-9]+" | grep -oE "[0-9]+" | head -1; }
 exactb() { echo "$1" | grep -oE "exact=[0-9]+" | grep -oE "[0-9]+" | head -1; }
 recheck(){ echo "$1" | grep -oE "Rows Removed by Index Recheck: [0-9]+" | grep -oE "[0-9]+" | head -1; }
-wrk()    { local w; w=$(echo "$1" | grep -oE "Workers Planned: [0-9]+" | grep -oE "[0-9]+" | head -1); echo "${w:-직렬}"; }
+wrk()    { local w; w=$(echo "$1" | grep -oE "Workers Planned: [0-9]+" | grep -oE "[0-9]+" | head -1); echo "${w:-直列}"; }
 bufs()   { echo "$1" | awk '/Buffers: shared/{h=0;r=0;
              if (match($0,/hit=[0-9]+/)) h=substr($0,RSTART+4,RLENGTH-4);
              if (match($0,/read=[0-9]+/)) r=substr($0,RSTART+5,RLENGTH-5);
              print h+r; exit}'; }
 
 WM=$(q "SHOW work_mem")
-echo "§T-2/T-4 확장 — 인덱스를 만들었더니 느려진 두 쿼리"
-echo "  lineitem ${NLI}행 / work_mem=$WM / ${ROUNDS}회 최소값"
+echo "§T-2/T-4 拡張 — インデックスを作ったら遅くなった2つのクエリ"
+echo "  lineitem ${NLI}行 / work_mem=$WM / ${ROUNDS}回の最小値"
 echo
 
 # ══════════════════════════════════════════════════════════════════════
 if want 1; then
-echo "── ① q06 — 전환점 너머인데 인덱스를 골랐다, 그리고 비트맵이 lossy 로 떨어졌다 ──"
+echo "── ① q06 — 転換点の向こう側なのにインデックスを選んだ、そしてビットマップが lossy に落ちた ──"
 echo
 SEL=$(q "SELECT round(100.0*count(*) FILTER (WHERE l_shipdate >= DATE '1994-01-01'
                                                AND l_shipdate <  DATE '1995-01-01')/count(*),2)
           FROM lineitem")
-echo "  l_shipdate 1994년 범위의 선택도: ${SEL}%   (이게 전환점 안인지 밖인지가 ①의 전부다)"
+echo "  l_shipdate 1994年範囲の選択度: ${SEL}%   (これが転換点の内か外かが①のすべてだ)"
 echo
-printf "  %s%10s %12s %12s %12s %s\n" "$(padr 조건 30)" "$(padl 시간ms 10)" "$(padl buffers 12)" \
-   "$(padl "lossy 블록" 12)" "$(padl 재검사행 12)" "  스캔 방식"
+printf "  %s%10s %12s %12s %12s %s\n" "$(padr 条件 30)" "$(padl 時間ms 10)" "$(padl buffers 12)" \
+   "$(padl "lossy ブロック" 12)" "$(padl 再検査行 12)" "  スキャン方式"
 printf "  %s\n" "---------------------------------------------------------------------------------------------------"
-for c in "기본 (그대로)|" \
+for c in "デフォルト (そのまま)|" \
          "enable_bitmapscan=off|SET enable_bitmapscan=off;" \
-         "work_mem=1GB (lossy 제거 시도)|SET work_mem='1GB';" \
-         "둘 다|SET enable_bitmapscan=off; SET work_mem='1GB';"; do
+         "work_mem=1GB (lossy 除去を試す)|SET work_mem='1GB';" \
+         "両方|SET enable_bitmapscan=off; SET work_mem='1GB';"; do
   L="${c%%|*}"; S="${c#*|}"
   P=$(plan "$S" "$Q06")
   printf "  %s%10s %12s %12s %12s  %s\n" "$(padr "$L" 30)" "$(best "$S" "$Q06")" \
     "$(bufs "$P")" "$(L=$(lossy "$P"); echo "${L:--}")" "$(R=$(recheck "$P"); echo "${R:--}")" "$(node "$P")"
 done
 echo
-echo "  읽는 법 — **갈림길이 둘이고 처방이 다르다.**"
-echo "   (가) 'enable_bitmapscan=off' 가 제일 빠르다 → 이 선택도에서는 **인덱스를 쓰면 안 된다.**"
-echo "       전환점 밖인데 옵티마이저가 잘못 고른 것이고, 손댈 곳은 random_page_cost 나 통계다."
-echo "   (나) 'work_mem=1GB' 가 제일 빠르다 → 인덱스 자체는 맞는데 **비트맵이 메모리를 넘긴** 것이다."
-echo "       lossy 열이 0 이 되고 재검사 행이 사라졌는지 확인하라 — 그게 근거다."
-echo "   둘 다 안 되면 셋째 답이다: 이 쿼리는 그냥 풀스캔이 정답이고 인덱스는 다른 쿼리용이다."
+echo "  読み方 — **分岐が2つあり、処方が違う。**"
+echo "   (ア) 'enable_bitmapscan=off' が一番速い → この選択度では**インデックスを使ってはいけない。**"
+echo "       転換点の外なのにオプティマイザが選び間違えたのであり、手を入れるべきは random_page_cost か統計だ。"
+echo "   (イ) 'work_mem=1GB' が一番速い → インデックス自体は正しいが、**ビットマップがメモリを超えた**のだ。"
+echo "       lossy 列が 0 になり再検査行が消えたかを確認せよ — それが根拠だ。"
+echo "   どちらも駄目なら3つ目の答えだ: このクエリは単にフルスキャンが正解で、インデックスは別のクエリ用だ。"
 echo
-echo "  lossy 가 왜 생기나 — 비트맵은 조건에 맞는 **행 위치(TID)** 를 모아 두는데, 그게 work_mem 을"
-echo "  넘으면 PostgreSQL 이 페이지 단위로 뭉갠다('이 페이지 어딘가에 있다'). 그러면 힙에서 그 페이지를"
-echo "  통째로 읽어 **다시 검사**해야 하고, 그 몫이 'Rows Removed by Index Recheck' 다."
-echo "  SF=10 실측에서는 exact=138,270 / lossy=123,836 으로 블록의 절반이 뭉개졌고 재검사가 429만 행이었다."
-echo "  **lossy 열이 '-' 로 비어 있으면 그 규모에서는 비트맵이 메모리에 다 들어간 것이다** —"
-echo "  그러면 ①은 순수한 전환점 문제이고, (나) 갈림길은 애초에 존재하지 않는다."
-echo "  선택도는 규모와 무관하므로(SF=0.5 도 SF=10 도 약 15%) **전환점 문제는 작은 규모에서도 재현된다.**"
+echo "  lossy がなぜ起きるか — ビットマップは条件に合う**行位置(TID)**を集めておくが、それが work_mem を"
+echo "  超えると PostgreSQL がページ単位に潰す(「このページのどこかにある」)。すると ヒープでそのページを"
+echo "  丸ごと読んで**再検査**しなければならず、その分が 'Rows Removed by Index Recheck' だ。"
+echo "  SF=10 の実測では exact=138,270 / lossy=123,836 でブロックの半分が潰れ、再検査が 429万行だった。"
+echo "  **lossy 列が '-' で空なら、その規模ではビットマップがメモリに収まったということだ** —"
+echo "  その場合①は純粋な転換点の問題であり、(イ)の分岐はそもそも存在しない。"
+echo "  選択度は規模と無関係なので(SF=0.5 も SF=10 も約 15%)、**転換点の問題は小さい規模でも再現する。**"
 echo
 fi
 
 # ══════════════════════════════════════════════════════════════════════
 if want 2; then
-echo "── ② q13 — 인덱스가 조인 방식을 갈아치웠다 ──"
+echo "── ② q13 — インデックスが結合方式を差し替えた ──"
 echo
-# **손잡이가 둘이고 서로 독립이다.**
-#   A. 계획을 되돌린다        — 인덱스가 고른 Merge/Index 경로를 막는다
-#   B. 병렬을 얻는다          — q13 은 인덱스가 있든 없든 **직렬**이다(§T-6 확장 ①).
-#                               고카디널리티 GROUP BY 라 Gather 통과 행이 많아 비용이 거절한다.
-# A 는 접근량(buffers)을 줄이고 B 는 같은 일을 나눠 든다 — 그래서 **같이 걸면 더 내려간다.**
-printf "  %s%10s %14s %7s   %s\n" "$(padr 조건 34)" "$(padl 시간ms 10)" "$(padl buffers 14)" "$(padl 워커 7)" "계획 맨 위 조인"
+# **ハンドルが2つあり、互いに独立である。**
+#   A. 計画を元に戻す        — インデックスが選んだ Merge/Index 経路を塞ぐ
+#   B. 並列を得る            — q13 はインデックスがあってもなくても**直列**である(§T-6 拡張 ①)。
+#                               高カーディナリティの GROUP BY で Gather を通る行が多く、コストが拒否する。
+# A はアクセス量(buffers)を減らし、B は同じ仕事を分担する — だから**一緒にかけるとさらに下がる。**
+printf "  %s%10s %14s %7s   %s\n" "$(padr 条件 34)" "$(padl 時間ms 10)" "$(padl buffers 14)" "$(padl ワーカー 7)" "計画の最上位の結合"
 printf "  %s\n" "--------------------------------------------------------------------------------------------"
 BASEB=""; BASEJ=""; BASET=""
 declare -A T13
-for c in "기본 (그대로)|" \
+for c in "デフォルト (そのまま)|" \
          "A  enable_indexscan=off|SET enable_indexscan=off;" \
          "A' enable_mergejoin=off|SET enable_mergejoin=off;" \
          "B  parallel_tuple_cost=0.01|SET parallel_tuple_cost=0.01;" \
-         "A+B 둘 다|SET enable_indexscan=off; SET parallel_tuple_cost=0.01;"; do
+         "A+B 両方|SET enable_indexscan=off; SET parallel_tuple_cost=0.01;"; do
   LBL="${c%%|*}"; S="${c#*|}"
   P=$(plan "$S" "$Q13"); B=$(bufs "$P"); T=$(best "$S" "$Q13")
   J=$(echo "$P" | grep -oE "(Merge|Hash|Nested)[A-Za-z ]*Join" | head -1)
@@ -207,97 +207,97 @@ for c in "기본 (그대로)|" \
   printf "  %s%10s %14s %7s   %s\n" "$(padr "$LBL" 34)" "$T" "$B" "$(wrk "$P")" "${J:-?}"
 done
 echo
-# 두 손잡이가 곱해지는지(=독립인지) 숫자로 확인한다. 합쳐서 더 안 내려가면 독립이 아니다.
+# 2つのハンドルが掛け算になるか(=独立か)を数字で確認する。合わせてもそれ以上下がらなければ独立ではない。
 awk -v base="${BASET:-0}" -v a="${T13[A  enable_indexscan=off]:-0}" \
-    -v b="${T13[B  parallel_tuple_cost=0.01]:-0}" -v ab="${T13[A+B 둘 다]:-0}" 'BEGIN{
+    -v b="${T13[B  parallel_tuple_cost=0.01]:-0}" -v ab="${T13[A+B 両方]:-0}" 'BEGIN{
   if (base>0 && a>0 && b>0 && ab>0) {
-    printf "  배수:  A 단독 %.2fx / B 단독 %.2fx / 곱하면 %.2fx 예상  →  실제 A+B %.2fx\n",
+    printf "  倍率:  A 単独 %.2fx / B 単独 %.2fx / 掛け算なら %.2fx の予想  →  実際の A+B %.2fx\n",
            base/a, base/b, (base/a)*(base/b), base/ab
     if (base/ab > (base/a)*1.05 && base/ab > (base/b)*1.05)
-      printf "  → **둘 다 걸면 각각보다 더 내려간다. 두 손잡이는 독립이다.**\n"
+      printf "  → **両方かけるとそれぞれよりさらに下がる。2つのハンドルは独立である。**\n"
     else
-      printf "  → 합쳐도 한쪽만큼밖에 안 내려간다 — 이 환경에서는 한 손잡이가 할 일이 없었다는 뜻이다.\n  바로 아래 판정을 함께 읽을 것.\n"
+      printf "  → 合わせても片方分しか下がらない — この環境では片方のハンドルにやることがなかったという意味だ。\n  すぐ下の判定と合わせて読むこと。\n"
   }}'
 echo
-# **재현 여부를 먼저 판정한다.** 기본 계획이 Merge Join 이 아니면 이 절의 함정이 안 걸린 것이고,
-# 그 상태에서 아래 해설을 결과처럼 읽으면 안 된다.
+# **まず再現したかを判定する。** デフォルト計画が Merge Join でなければこの節の罠にはかかっておらず、
+# その状態で下の解説を結果のように読んではいけない。
 case "$BASEJ" in
-  Merge*) echo "  → **함정이 재현됐다.** 기본 계획이 ${BASEJ} 다. 위 표에서 enable_* 를 끈 쪽이"
-          echo "    더 빠르고 buffers 도 적다면, 인덱스가 고른 경로가 손해라는 뜻이다." ;;
-  *)      echo "  ⚠️ **A 쪽 함정은 이 규모에서 재현되지 않았다.** 기본 계획이 이미 ${BASEJ:-?} 다 —"
-          echo "    플래너가 Merge/Index 경로를 아예 고르지 않았으므로 **A 가 되돌릴 것이 없다.**"
-          echo "    A 의 배수가 1 근처이거나 오히려 손해라면 그 뜻이고, 그건 정상이다"
-          echo "    (인덱스 스캔을 막으면 customer_pkey 의 Index Only Scan 까지 막혀 buffers 가 는다)."
-          echo "    **B 는 규모와 무관하게 값을 낸다** — 직렬 판정은 선택도가 아니라 그룹 수가 정하므로."
-          echo "    A 쪽 수치는 SF=10(lineitem 6,000만) 실측을 참고한다. 이 함정은 행수에 비례해"
-          echo "    깊어지므로 규모를 키워야 비로소 나타난다 — **작은 규모의 '문제 없네'는 결론이 아니다.**" ;;
+  Merge*) echo "  → **罠が再現した。** デフォルト計画が ${BASEJ} だ。上の表で enable_* を切った方が"
+          echo "    速くて buffers も少ないなら、インデックスが選んだ経路が損だということだ。" ;;
+  *)      echo "  ⚠️ **A 側の罠はこの規模では再現しなかった。** デフォルト計画が既に ${BASEJ:-?} だ —"
+          echo "    プランナーが Merge/Index 経路をまったく選ばなかったので、**A が元に戻すものはない。**"
+          echo "    A の倍率が 1 付近かむしろ損ならそういう意味であり、それは正常だ"
+          echo "    (インデックススキャンを塞ぐと customer_pkey の Index Only Scan まで塞がれ、buffers が増える)。"
+          echo "    **B は規模と無関係に効果を出す** — 直列の判定は選択度ではなくグループ数が決めるので。"
+          echo "    A 側の数値は SF=10(lineitem 6,000万) の実測を参照する。この罠は行数に比例して"
+          echo "    深くなるので、規模を大きくして初めて現れる — **小さい規模の「問題ないね」は結論ではない。**" ;;
 esac
 echo
 if [ "${DROP:-0}" = "1" ]; then
-  echo "  DROP=1 — idx_orders_custkey 를 실제로 지우고 재 본다 (되돌리는 데 시간이 걸린다)"
+  echo "  DROP=1 — idx_orders_custkey を実際に消して測り直す (元に戻すのに時間がかかる)"
   q "DROP INDEX idx_orders_custkey" >/dev/null
   P=$(plan "" "$Q13")
-  printf "  %s%10s %14s   %s\n" "$(padr "인덱스를 지우면" 30)" "$(best "" "$Q13")" "$(bufs "$P")" \
+  printf "  %s%10s %14s   %s\n" "$(padr "インデックスを消すと" 30)" "$(best "" "$Q13")" "$(bufs "$P")" \
     "$(echo "$P" | grep -oE '(Merge|Hash|Nested)[A-Za-z ]*Join' | head -1)"
-  echo "  인덱스를 다시 만든다..."
+  echo "  インデックスを作り直す..."
   q "CREATE INDEX idx_orders_custkey ON orders(o_custkey)" >/dev/null
   q "ANALYZE orders" >/dev/null
-  echo "  복구 완료 (idx_orders_custkey $(q "SELECT count(*) FROM pg_indexes WHERE indexname='idx_orders_custkey'")개)"
+  echo "  復旧完了 (idx_orders_custkey $(q "SELECT count(*) FROM pg_indexes WHERE indexname='idx_orders_custkey'")個)"
   echo
 fi
 NORD=$(q "SELECT count(*) FROM orders")
 KEPT=$(q "SELECT round(100.0*count(*) FILTER (WHERE o_comment NOT LIKE '%special%requests%')/count(*),1) FROM orders")
-echo "  왜 이렇게 되나 — 이 쿼리의 필터는 **거의 아무것도 안 거른다.**"
-echo "    orders ${NORD}행 중 ${KEPT}% 가 통과한다. 즉 사실상 전체 스캔이다."
-echo "    그런데 인덱스가 있으면 플래너는 'GROUP BY c_custkey 에 필요한 정렬을 공짜로 얻는'"
-echo "    Merge Join 경로를 볼 수 있게 되고, 비용 모델이 그쪽을 고른다."
-echo "    대가는 **테이블의 99% 를 인덱스 순서로 읽는 것**이다 — 힙 접근이 랜덤이 되어"
-echo "    같은 블록을 여러 번 만진다. buffers 열의 배수가 그 값이다."
-echo "    SF=10 실측: 30만 → **1,500만 buffers(48배)**, I/O 만 14.4초."
+echo "  なぜこうなるか — このクエリのフィルタは**ほとんど何も絞らない。**"
+echo "    orders ${NORD}行のうち ${KEPT}% が通過する。つまり事実上のフルスキャンだ。"
+echo "    ところがインデックスがあると、プランナーは「GROUP BY c_custkey に必要なソートをタダで得る」"
+echo "    Merge Join 経路が見えるようになり、コストモデルがそちらを選ぶ。"
+echo "    代償は**テーブルの 99% をインデックス順に読むこと**だ — ヒープアクセスがランダムになり"
+echo "    同じブロックを何度も触る。buffers 列の倍率がその値だ。"
+echo "    SF=10 実測: 30万 → **1,500万 buffers(48倍)**、I/O だけで 14.4秒。"
 echo
-echo "  그리고 **q13 은 인덱스가 있든 없든 직렬이다**(위 표의 워커 열, 기본 행). §T-6 확장 ①의"
-echo "  그 문제다 — 고카디널리티 GROUP BY 라 Gather 를 통과할 행이 많아 비용 모델이 병렬을 거절한다."
-echo "  그래서 손잡이가 둘이고 **서로 독립**이다: A 는 접근량을 줄이고, B 는 같은 일을 나눠 든다."
-echo "  (B 의 값은 환경마다 다르다. 여기서는 0.05 로는 안 켜지고 0.01 에서 켜졌다 —"
-echo "   워커 열이 '직렬'로 남아 있으면 더 낮춰야 한다. 전역이 아니라 **세션 단위로** 쓸 것.)"
+echo "  そして **q13 はインデックスがあってもなくても直列だ**(上の表のワーカー列、デフォルト行)。§T-6 拡張 ①の"
+echo "  あの問題だ — 高カーディナリティの GROUP BY で Gather を通る行が多く、コストモデルが並列を拒否する。"
+echo "  だからハンドルが2つあり、**互いに独立**だ: A はアクセス量を減らし、B は同じ仕事を分担する。"
+echo "  (B の値は環境ごとに違う。ここでは 0.05 では有効にならず 0.01 で有効になった —"
+echo "   ワーカー列が「直列」のままなら、さらに下げる必要がある。グローバルではなく**セッション単位で**使うこと。)"
 echo
-echo "  → 규칙: **전체를 읽는 쿼리에 인덱스 순서 접근을 붙이면 진다.**"
-echo "    정렬을 공짜로 얻는 이득보다 랜덤 힙 접근의 손해가 크고, 그 손해는 **행수에 비례**한다."
-echo "    그래서 이 함정은 규모를 키울수록 깊어진다(SF=0.5 에서는 안 보일 수 있다)."
+echo "  → 規則: **全体を読むクエリにインデックス順アクセスを付けると負ける。**"
+echo "    ソートをタダで得る利得よりランダムなヒープアクセスの損が大きく、その損は**行数に比例**する。"
+echo "    だからこの罠は規模を大きくするほど深くなる(SF=0.5 では見えないことがある)。"
 echo
-echo "  ※ 이 인덱스는 §T-8 에서도 걸림돌이었다 — 좁은 idx_orders_custkey 가 남아 있으면"
-echo "    옵티마이저가 결합 인덱스를 안 쓴다. **같은 인덱스가 두 번 해를 끼쳤다.**"
-echo "    '이 인덱스가 어느 쿼리를 위한 것인가'를 답할 수 없으면 지우는 쪽이 맞다."
+echo "  ※ このインデックスは §T-8 でも障害だった — 狭い idx_orders_custkey が残っていると"
+echo "    オプティマイザが複合インデックスを使わない。**同じインデックスが2度害をなした。**"
+echo "    「このインデックスはどのクエリのためのものか」に答えられないなら、消す方が正しい。"
 echo
 fi
 
 # ══════════════════════════════════════════════════════════════════════
 if want 3; then
-echo "── ③ 나머지 쿼리는 왜 좋아졌나 — 대조군 ──"
+echo "── ③ 残りのクエリはなぜ良くなったか — 対照群 ──"
 echo
-printf "  %s%12s %s\n" "$(padr 쿼리 10)" "$(padl "필터 통과율" 12)" "  인덱스가 값을 내는 조건"
+printf "  %s%12s %s\n" "$(padr クエリ 10)" "$(padl "フィルタ通過率" 12)" "  インデックスが効果を出す条件"
 printf "  %s\n" "---------------------------------------------------------------------------"
 printf "  %s%12s   %s\n" "$(padr q06 10)" \
   "$(q "SELECT round(100.0*count(*) FILTER (WHERE l_shipdate >= DATE '1994-01-01' AND l_shipdate < DATE '1995-01-01' AND l_discount BETWEEN 0.05 AND 0.07 AND l_quantity < 24)/count(*),3)||'%' FROM lineitem")" \
-  "최종 통과율은 낮지만 **인덱스가 아는 것은 날짜뿐**이다(위 ①의 ${SEL:-?}%)"
+  "最終通過率は低いが、**インデックスが知っているのは日付だけ**だ(上の①の ${SEL:-?}%)"
 printf "  %s%12s   %s\n" "$(padr q13 10)" \
   "$(q "SELECT round(100.0*count(*) FILTER (WHERE o_comment NOT LIKE '%special%requests%')/count(*),1)||'%' FROM orders")" \
-  "거의 전부 통과 — 인덱스가 거를 것이 없다"
+  "ほぼ全部通過 — インデックスが絞るものがない"
 printf "  %s%12s   %s\n" "$(padr q09 10)" \
   "$(q "SELECT round(100.0*count(*) FILTER (WHERE p_name LIKE '%green%')/count(*),1)||'%' FROM part")" \
-  "part 를 크게 줄여 lineitem 을 **적게 찌른다** → 13배 개선"
+  "part を大きく減らし lineitem を**少なく突く** → 13倍改善"
 echo
-echo "  → 셋을 나란히 놓으면 규칙이 하나로 모인다."
-echo "    **인덱스가 값을 내는 조건은 '필터가 선택적인가'가 아니라"
-echo "      '인덱스가 그 선택성을 아는가' 다.**"
-echo "    q06 의 최종 통과율은 아주 낮지만 discount/quantity 는 인덱스에 없다 —"
-echo "    인덱스는 날짜만 알고, 날짜만으로는 ${SEL:-?}% 라 전환점 밖이다."
-echo "    q09 는 반대다: 줄이는 조건이 part 쪽에 있고 그걸 쓴 뒤 lineitem 을 찌르므로 인덱스가 산다."
+echo "  → 3つを並べると、規則が1つにまとまる。"
+echo "    **インデックスが効果を出す条件は「フィルタが選択的か」ではなく"
+echo "      「インデックスがその選択性を知っているか」だ。**"
+echo "    q06 の最終通過率はとても低いが、discount/quantity はインデックスにない —"
+echo "    インデックスは日付しか知らず、日付だけでは ${SEL:-?}% なので転換点の外だ。"
+echo "    q09 は逆だ: 絞る条件が part 側にあり、それを使ってから lineitem を突くのでインデックスが生きる。"
 echo
 fi
 
-echo "정리: '인덱스를 만들면 빨라진다' 가 깨지는 방식이 둘이었다."
-echo "  ① 선택도가 전환점 밖인데 골랐다 (+ 비트맵이 lossy 로 떨어져 재검사 폭증)"
-echo "  ② 전체를 읽는 쿼리에 인덱스 순서 접근이 붙어 buffers 가 자릿수로 늘었다"
-echo "  EXPLAIN 에서 볼 자리: Heap Blocks 의 lossy= / Rows Removed by Index Recheck / Buffers 합계."
-echo "  이 스크립트는 서버 설정을 바꾸지 않는다 (세션 SET 만 쓴다)."
+echo "まとめ: 「インデックスを作れば速くなる」が崩れる仕方は2つだった。"
+echo "  ① 選択度が転換点の外なのに選んだ (+ ビットマップが lossy に落ちて再検査が爆増)"
+echo "  ② 全体を読むクエリにインデックス順アクセスが付き、buffers が桁違いに増えた"
+echo "  EXPLAIN で見る箇所: Heap Blocks の lossy= / Rows Removed by Index Recheck / Buffers の合計。"
+echo "  このスクリプトはサーバー設定を変えない (セッションの SET だけを使う)。"

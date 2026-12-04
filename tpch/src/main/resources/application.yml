@@ -2,7 +2,7 @@ spring:
   main:
     web-application-type: none
 
-# --db=postgres | mysql 선택에 따라 사용할 접속 정보
+# --db=postgres | mysql の選択に応じて使う接続情報
 tpch:
   datasource:
     postgres:

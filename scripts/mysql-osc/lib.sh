@@ -1,7 +1,7 @@
-# scripts/mysql-osc 공용 — 컨테이너 접속 헬퍼.
+# scripts/mysql-osc 共通 — コンテナ接続ヘルパー。
 #
-# docker exec 로 붙는다(호스트에 mysql 클라이언트가 없어도 된다 — 컨테이너 안의
-# mysql 클라이언트를 쓴다). 비밀번호 경고는 노이즈라 걸러낸다.
+# docker exec で接続する(ホストに mysql クライアントが無くてもよい — コンテナ内の
+# mysql クライアントを使う)。パスワード警告はノイズなので除外する。
 set -uo pipefail
 
 MYROOT_PW="${MYROOT_PW:-root}"
@@ -10,47 +10,47 @@ P()  { docker exec osc-primary  mysql -uroot -p"$MYROOT_PW" -e "$1" 2>&1 | grep 
 R1() { docker exec osc-replica1 mysql -uroot -p"$MYROOT_PW" -e "$1" 2>&1 | grep -v '^mysql: \[Warning\]'; }
 R2() { docker exec osc-replica2 mysql -uroot -p"$MYROOT_PW" -e "$1" 2>&1 | grep -v '^mysql: \[Warning\]'; }
 
-# ⚠️ 여기 `.Networks.osc-net.IPAddress` 라고 썼었다. Go 템플릿은 `-` 를 뺄셈으로
-# 파싱한다 — `osc` 빼기 `net` 이 되어 "bad character" 에러를 내고 IP 가 빈 문자열로
-# 나온다. 그러면 CHANGE REPLICATION SOURCE TO SOURCE_HOST='' 가 조용히 실패하고
-# 복제가 영원히 안 붙는다. **네트워크/컨테이너 이름에 하이픈이 있으면 index 함수를
-# 써야 한다** — 실측: 이 버그로 처음 돌린 setup-topology.sh 가 "복제가 60초 안에
-# 따라잡지 못했다" 경고를 내고 조용히 지나갔다(에러가 아니라 경고라 더 위험했다).
+# ⚠️ ここには `.Networks.osc-net.IPAddress` と書いていた。Go テンプレートは `-` を減算として
+# パースする — `osc` 引く `net` になって "bad character" エラーを出し、IP が空文字列で
+# 出てくる。すると CHANGE REPLICATION SOURCE TO SOURCE_HOST='' が静かに失敗し、
+# レプリケーションが永遠につながらない。**ネットワーク/コンテナ名にハイフンがあるなら index 関数を
+# 使わなければならない** — 実測: このバグで最初に動かした setup-topology.sh が「レプリケーションが 60 秒以内に
+# 追いつかなかった」警告を出して静かに通り過ぎた(エラーではなく警告だったのでより危険だった)。
 osc_ip() { docker inspect -f '{{(index .NetworkSettings.Networks "'"$OSC_NET"'").IPAddress}}' "$1"; }
 
-# "ready for connections" 가 두 번 나와야 MySQL 8 엔트리포인트의 초기화(임시 서버
-# → 설정 적용 → 재기동)가 완전히 끝난 것이다. 한 번만 보고 접속하면 비밀번호가
-# 아직 안 걸린 상태라 "Access denied" 가 **타이밍 문제인데 인증 실패로 보인다**
-# (이 실습을 준비하며 실제로 두 번 겪었다).
-# "ready for connections" 가 로그에 두 번 나오는 것과 "실제로 접속된다"는 다른
-# 문제다 — 엔트리포인트가 소켓 파일을 옮기는(mv) 찰나와 겹치면 로그엔 이미
-# 찍혔는데 접속은 ERROR 2002(소켓 없음)로 실패한다(실측: 이 자리에서 실제로
-# 겪었다 — replica2 하나만, 간헐적으로). 로그 문구가 아니라 **진짜 SELECT 1 이
-# 성공하는 것**을 기다린다.
+# "ready for connections" が 2 回出て初めて MySQL 8 エントリポイントの初期化(一時サーバー
+# → 設定適用 → 再起動)が完全に終わったことになる。1 回だけ見て接続するとパスワードが
+# まだ設定されていない状態なので、"Access denied" が**タイミングの問題なのに認証失敗に見える**
+# (この実習の準備中に実際に 2 回経験した)。
+# "ready for connections" がログに 2 回出ることと「実際に接続できる」ことは別の
+# 問題である — エントリポイントがソケットファイルを移動する(mv)一瞬と重なると、ログには既に
+# 出ているのに接続は ERROR 2002(ソケットなし)で失敗する(実測: この箇所で実際に
+# 経験した — replica2 だけ、断続的に)。ログの文言ではなく**本物の SELECT 1 が
+# 成功すること**を待つ。
 wait_container_ready() {
   local c="$1" i
   for i in $(seq 1 60); do
     [ "$(docker logs "$c" 2>&1 | grep -c 'ready for connections')" -ge 2 ] && break
     sleep 1
   done
-  # ⚠️ 위의 "두 번" 조건은 **첫 초기화**(임시 서버 → 재기동)에만 해당한다 —
-  # 이미 초기화된 데이터 디렉터리를 `docker start` 로 재기동할 때는 그 춤을
-  # 안 추고 mysqld 를 한 번만 띄우니 "ready for connections" 가 한 번만
-  # 찍힌다. 그러면 위 루프가 조건을 못 만족한 채 60초를 그냥 다 쓰고 넘어온다
-  # — 즉 재기동 시나리오에서는 이미 60초를 공회전한 뒤에야 아래 재시도가
-  # 시작된다. 10M행 InnoDB 복구(redo log replay)가 그보다 더 걸리는 경우가
-  # 실측으로 나왔다(재사용 경로에서 80초 전부 소진 후 실패) — 재시도 횟수를
-  # 넉넉히 늘린다(최대 4분 추가).
+  # ⚠️ 上の「2 回」条件は**初回の初期化**(一時サーバー → 再起動)にだけ当てはまる —
+  # 既に初期化されたデータディレクトリを `docker start` で再起動するときはその手順を
+  # 踏まず mysqld を 1 回だけ起動するので、"ready for connections" は 1 回しか
+  # 出ない。すると上のループは条件を満たせないまま 60 秒をまるごと使って抜けてくる
+  # — つまり再起動シナリオでは既に 60 秒空回りした後でやっと下のリトライが
+  # 始まる。10M 行の InnoDB 復旧(redo log replay)がそれ以上かかるケースが
+  # 実測で出た(再利用経路で 80 秒を使い切った後に失敗) — リトライ回数を
+  # 多めに増やす(最大 4 分追加)。
   for i in $(seq 1 240); do
     docker exec "$c" mysql -uroot -p"$MYROOT_PW" -e "SELECT 1" >/dev/null 2>&1 && return 0
     sleep 1
   done
-  echo "  [중단] $c 가 로그엔 ready 인데 실제 접속이 4분 안에 안 된다 — docker logs $c 로 확인하라." >&2
+  echo "  [中断] $c はログ上 ready なのに、4 分以内に実際の接続ができない — docker logs $c で確認せよ。" >&2
   return 1
 }
 
-# 복제가 **실제로** 따라잡았는지 — IO/SQL 스레드 상태만 보고 "복제된다"고 말하면 안 된다.
-# 두 스레드가 Yes 이고 Seconds_Behind_Source 가 숫자(NULL 아님)여야 한다.
+# レプリケーションが**実際に**追いついたか — IO/SQL スレッドの状態だけを見て「レプリケーションされている」と言ってはいけない。
+# 両スレッドが Yes で、Seconds_Behind_Source が数値(NULL ではない)でなければならない。
 wait_replica_caught_up() {
   local who="$1" fn="$2" i st io sql lag
   for i in $(seq 1 60); do
@@ -63,6 +63,6 @@ wait_replica_caught_up() {
     fi
     sleep 1
   done
-  echo "  [경고] $who 복제가 60초 안에 따라잡지 못했다(IO=$io SQL=$sql lag=$lag)." >&2
+  echo "  [警告] $who のレプリケーションが 60 秒以内に追いつかなかった(IO=$io SQL=$sql lag=$lag)。" >&2
   return 1
 }

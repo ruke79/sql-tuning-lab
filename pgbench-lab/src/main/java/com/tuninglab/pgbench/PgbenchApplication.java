@@ -17,15 +17,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.sql.PreparedStatement;
 
 /**
- * pgbench (OLTP / TPC-B 계열) 튜닝 실습 CLI.
+ * pgbench (OLTP / TPC-B 系) チューニング演習 CLI.
  *
- * 사용 예)
- *   ./gradlew :pgbench-lab:bootRun --args="init    --scale=10"       # accounts 100만 건
+ * 使用例)
+ *   ./gradlew :pgbench-lab:bootRun --args="init    --scale=10"       # accounts 100万件
  *   ./gradlew :pgbench-lab:bootRun --args="run     --clients=8 --seconds=30 --scale=10"
  *   ./gradlew :pgbench-lab:bootRun --args="monitor"
  *   ./gradlew :pgbench-lab:bootRun --args="reset-stats"
  *
- * 1억 건 구성: --scale=1000 (accounts 1억 건, RAW 약 15GB) — 공식 pgbench -i -s 1000 권장
+ * 1億件構成: --scale=1000 (accounts 1億件、RAW 約 15GB) — 公式 pgbench -i -s 1000 推奨
  */
 @SpringBootApplication(exclude = DataSourceAutoConfiguration.class)
 public class PgbenchApplication implements CommandLineRunner {
@@ -61,13 +61,13 @@ public class PgbenchApplication implements CommandLineRunner {
                     fill(jdbc, scale);
                 }
                 case "run" -> {
-                    // --scale 은 **적재 규모가 아니라 키를 뽑는 범위**다. 적재된 것과 다르면
-                    // 에러 없이 다른 것을 재게 되므로, 다르면 여기서 멈추고 뜻을 물어본다.
+                    // --scale は **ロード規模ではなくキーを引く範囲** である。ロード済みの規模と異なると
+                    // エラーなしに別のものを測ることになるため、異なればここで止めて意図を確認する。
                     if (checkScale(jdbc, scale, args.getInt("force", 0) == 1)
                             && checkConnections(jdbc, args.getInt("clients", 8),
                                                 args.getInt("force", 0) == 1)) {
-                        // --sync-commit=on|off 를 주면 그 값으로 세션에 건다(안 주면 서버 기본값).
-                        // 서버 설정은 건드리지 않으므로 재시작도 원복도 필요 없다.
+                        // --sync-commit=on|off を指定するとその値をセッションに設定する(未指定ならサーバのデフォルト値)。
+                        // サーバ設定には触れないので、再起動も原状復帰も不要。
                         String sc = args.get("sync-commit", null);
                         Boolean syncCommit = (sc == null) ? null : sc.equalsIgnoreCase("on");
                         new TpcbWorkload(ds, scale, syncCommit)
@@ -87,44 +87,44 @@ public class PgbenchApplication implements CommandLineRunner {
                 default -> log.info("""
 
                         Commands:
-                          init        --scale=10                pgbench 스키마 생성 + 데이터 적재 (scale x 10만 accounts)
-                          run         --clients=8 --seconds=30 --scale=10   TPC-B 트랜잭션 부하 실행
-                                      --sync-commit=on|off   세션 단위 synchronous_commit (WAL flush 실험)
-                                      --force=1              --scale 이 적재 규모와 달라도 강행
-                          monitor                               buffer hit/HOT/checkpoint/락 대기 지표 출력
-                          reset-stats                           통계 초기화 (실험 전 실행 권장)
+                          init        --scale=10                pgbench スキーマ作成 + データロード (scale x 10万 accounts)
+                          run         --clients=8 --seconds=30 --scale=10   TPC-B トランザクション負荷実行
+                                      --sync-commit=on|off   セッション単位の synchronous_commit (WAL flush 実験)
+                                      --force=1              --scale がロード規模と異なっても強行
+                          monitor                               buffer hit/HOT/checkpoint/ロック待ち指標を出力
+                          reset-stats                           統計初期化 (実験前の実行を推奨)
                         """);
             }
         }
     }
 
     /**
-     * run 의 --scale 이 실제 적재 규모와 맞는지 본다. 맞으면 true.
+     * run の --scale が実際のロード規模と一致するか確認する。一致すれば true。
      *
-     * <p>--scale 은 적재량이 아니라 <b>키를 뽑는 범위</b>다:
+     * <p>--scale はロード量ではなく<b>キーを引く範囲</b>である:
      * {@code aid = 1 + rnd(scale*100000)}, {@code tid = 1 + rnd(scale*10)}, {@code bid = 1 + rnd(scale)}.
-     * 그래서 적재된 것과 다르면 <b>에러 하나 없이 다른 것을 재게 된다</b> — 어느 방향이든 나쁘다:
+     * そのためロード済みの規模と異なると<b>エラーひとつ出ずに別のものを測ることになる</b> — どちらの方向でも悪い:
      *
      * <ul>
-     *   <li>준 값이 더 크면 → 대부분의 UPDATE 가 0행을 맞춘다. 0행 UPDATE 는 에러가 아니므로
-     *       {@code errors=0} 에 TPS 도 멀쩡히 찍히는데, 사실상 아무 일도 안 한 것이다.</li>
-     *   <li>준 값이 더 작으면 → 워크로드가 앞쪽 일부에만 몰린다. 캐시에 다 들어가서 빨라지고,
-     *       branches 행이 적어져 <b>행 락 경합</b>이 생긴다. 유효한 실험이지만 <b>다른 실험</b>이고,
-     *       규모를 맞춘 실행과 나란히 놓고 비교하면 안 된다.</li>
+     *   <li>指定値の方が大きい → 大半の UPDATE が 0行にヒットする。0行 UPDATE はエラーではないため
+     *       {@code errors=0} で TPS もまともに出るが、実質的に何もしていない。</li>
+     *   <li>指定値の方が小さい → ワークロードが先頭の一部に集中する。全部キャッシュに載って速くなり、
+     *       branches の行が少なくなって<b>行ロック競合</b>が生じる。有効な実験だが<b>別の実験</b>であり、
+     *       規模を合わせた実行と並べて比較してはならない。</li>
      * </ul>
      *
-     * <p>적재 규모는 pgbench_branches 의 행 수와 같다(fill 이 scale 개를 넣는다).
+     * <p>ロード規模は pgbench_branches の行数と同じ(fill が scale 個を入れる)。
      */
     /**
-     * **돌리기 전에 붙을 수 있는지 본다.** clients 를 늘리면 풀도 같이 커지는데(clients+2),
-     * 서버의 max_connections 를 넘으면 Hikari 가 커넥션을 못 채우고 남은 워커들이
-     * connectionTimeout(10초) 뒤에 죽는다. 그런데 **그 죽음은 errors 에 안 잡힌다** —
-     * 실측(32코어, clients=256, max_connections=200): 워커 56개가 죽었는데 errors=0,
-     * TPS=12,820 이 찍혔고 표에서는 '256 에서 꺾였다'처럼 보였다. 20초를 다 쓰고 나서야
-     * 알게 되는 일이라, 먼저 재고 먼저 말한다.
+     * **実行前に接続できるか確認する。** clients を増やすとプールも一緒に大きくなるが(clients+2)、
+     * サーバの max_connections を超えると Hikari がコネクションを満たせず、残りのワーカーが
+     * connectionTimeout(10秒) 後に死ぬ。しかも **その死は errors に計上されない** —
+     * 実測(32コア、clients=256、max_connections=200): ワーカー 56個が死んだのに errors=0、
+     * TPS=12,820 が出て、表では「256 で折れた」ように見えた。20秒を使い切ってから
+     * ようやく分かることなので、先に測って先に伝える。
      *
-     * max_connections 는 PostgreSQL 에서 **재시작이 필요한** 설정이라 여기서 올릴 수 없다.
-     * 그래서 올려 주는 대신 멈추고, 무엇을 해야 하는지 말한다.
+     * max_connections は PostgreSQL では **再起動が必要な** 設定なので、ここで上げることはできない。
+     * そのため上げる代わりに止まり、何をすべきかを伝える。
      */
     private boolean checkConnections(JdbcTemplate jdbc, int clients, boolean force) {
         Integer max, used;
@@ -133,37 +133,37 @@ public class PgbenchApplication implements CommandLineRunner {
                     Integer.class);
             used = jdbc.queryForObject("SELECT count(*)::int FROM pg_stat_activity", Integer.class);
         } catch (Exception e) {
-            log.warn("max_connections 를 못 읽었습니다 — 커넥션 사전 점검을 건너뜁니다 ({})", e.getMessage());
+            log.warn("max_connections を読めなかった — コネクションの事前チェックをスキップする ({})", e.getMessage());
             return true;
         }
         if (max == null) return true;
         int need = clients + 2;
-        // superuser_reserved_connections 만큼은 일반 사용자가 못 쓴다.
+        // superuser_reserved_connections の分は一般ユーザーが使えない。
         Integer reserved = null;
         try {
             reserved = jdbc.queryForObject(
                     "SELECT setting::int FROM pg_settings WHERE name='superuser_reserved_connections'",
                     Integer.class);
-        } catch (Exception ignore) { /* 없으면 0 으로 본다 */ }
+        } catch (Exception ignore) { /* なければ 0 とみなす */ }
         int usable = max - (reserved == null ? 0 : reserved) - (used == null ? 0 : used);
         if (need <= usable) return true;
 
-        log.error("clients={} 이면 커넥션이 {}개 필요한데 지금 쓸 수 있는 것은 약 {}개입니다.",
+        log.error("clients={} だとコネクションが {}個必要だが、現在使えるのは約 {}個です。",
                 clients, need, Math.max(0, usable));
-        log.error("  max_connections={} / 이미 사용 중 {} / superuser 예약 {}",
+        log.error("  max_connections={} / 使用中 {} / superuser 予約 {}",
                 max, used, reserved == null ? 0 : reserved);
-        log.error("  이대로 돌리면 남는 워커가 커넥션을 못 얻어 10초 뒤에 죽습니다.");
-        log.error("  **그리고 죽은 워커는 errors 에 안 잡힙니다** — errors=0 에 TPS 가 멀쩡히 찍히고,");
-        log.error("  표에서는 '이 지점에서 꺾였다'처럼 보입니다. 측정이 아니라 풀이 막힌 것입니다.");
-        // 이 값은 **이번 한 칸**에만 맞는다. 스윕을 도는 사람은 다음 칸에서 또 막혀
-        // 재시작을 두 번 하게 된다 — 그러지 않도록 목록의 최대값으로 잡으라고 말한다.
-        // (PostgreSQL 의 max_connections 는 재시작이 필요하니 한 번에 끝내야 한다.)
-        log.error("  늘리려면 (재시작 필요): ALTER SYSTEM SET max_connections = {}; 뒤 서버 재시작",
+        log.error("  このまま実行すると、余ったワーカーがコネクションを得られず 10秒後に死にます。");
+        log.error("  **しかも死んだワーカーは errors に計上されません** — errors=0 で TPS がまともに出て、");
+        log.error("  表では「この地点で折れた」ように見えます。測定ではなく、プールが詰まっただけです。");
+        // この値は **今回の 1マス** にしか合わない。スイープを回す人は次のマスでまた詰まって
+        // 再起動を 2回することになる — そうならないよう、リストの最大値で設定するよう伝える。
+        // (PostgreSQL の max_connections は再起動が必要なので、一度で済ませるべきである。)
+        log.error("  増やすには (再起動が必要): ALTER SYSTEM SET max_connections = {}; の後にサーバ再起動",
                 need + (reserved == null ? 0 : reserved) + 20);
-        log.error("  **스윕을 돌 거면 목록의 가장 큰 clients 기준으로 한 번에 잡으세요** —");
-        log.error("  이 값은 clients={} 한 칸에만 맞습니다. 재시작이 필요한 설정이라 두 번 하게 됩니다.",
+        log.error("  **スイープを回すなら、リスト中で最大の clients を基準に一度で設定してください** —");
+        log.error("  この値は clients={} の 1マスにしか合いません。再起動が必要な設定なので 2回やることになります。",
                 clients);
-        log.error("  그냥 돌려 보려면: --force=1  (결과는 측정으로 쓰지 마세요)");
+        log.error("  とりあえず実行するなら: --force=1  (結果は測定値として使わないでください)");
         return force;
     }
 
@@ -172,32 +172,32 @@ public class PgbenchApplication implements CommandLineRunner {
         try {
             loaded = jdbc.queryForObject("SELECT count(*) FROM pgbench_branches", Integer.class);
         } catch (Exception e) {
-            log.error("pgbench_branches 를 읽지 못했습니다 — 먼저 적재하세요: init --scale=N ({})", e.getMessage());
+            log.error("pgbench_branches を読めませんでした — 先にロードしてください: init --scale=N ({})", e.getMessage());
             return false;
         }
         if (loaded == null || loaded == 0) {
-            log.error("pgbench_branches 가 비어 있습니다 — 먼저 적재하세요: init --scale=N");
+            log.error("pgbench_branches が空です — 先にロードしてください: init --scale=N");
             return false;
         }
         if (loaded == scale) return true;
 
-        log.error("--scale={} 인데 적재된 규모는 {} 입니다. --scale 은 적재량이 아니라 키 범위입니다.",
+        log.error("--scale={} ですが、ロード済みの規模は {} です。--scale はロード量ではなくキー範囲です。",
                 scale, loaded);
         if (scale > loaded) {
-            log.error("  준 값이 더 큽니다 → UPDATE 의 약 {}% 가 0행을 맞춥니다.",
+            log.error("  指定値の方が大きい → UPDATE の約 {}% が 0行にヒットします。",
                     String.format("%.1f", 100.0 * (scale - loaded) / scale));
-            log.error("  0행 UPDATE 는 에러가 아니라서 errors=0 에 TPS 도 찍히지만, 사실상 아무 일도 안 합니다.");
+            log.error("  0行 UPDATE はエラーではないので errors=0 で TPS も出ますが、実質的に何もしていません。");
         } else {
-            log.error("  준 값이 더 작습니다 → 워크로드가 앞쪽 1/{} 에만 몰립니다.", loaded / scale);
-            log.error("  캐시에 다 들어가 빨라지고, branches 행이 {}개뿐이라 행 락 경합이 생깁니다.", scale);
-            log.error("  유효한 실험이지만 **다른 실험**입니다 — 규모를 맞춘 실행과 나란히 비교하지 마세요.");
+            log.error("  指定値の方が小さい → ワークロードが先頭の 1/{} に集中します。", loaded / scale);
+            log.error("  全部キャッシュに載って速くなり、branches の行が {}個しかないので行ロック競合が生じます。", scale);
+            log.error("  有効な実験ですが **別の実験** です — 規模を合わせた実行と並べて比較しないでください。");
         }
-        log.error("  맞추려면: run --scale={}", loaded);
-        log.error("  일부러 어긋나게 돌리려면: run --scale={} --force=1", scale);
+        log.error("  合わせるには: run --scale={}", loaded);
+        log.error("  あえてずらして実行するには: run --scale={} --force=1", scale);
         return force;
     }
 
-    /** pgbench -i 와 동일한 비율로 데이터 적재: branches=scale, tellers=scale*10, accounts=scale*100000 */
+    /** pgbench -i と同じ比率でデータをロード: branches=scale, tellers=scale*10, accounts=scale*100000 */
     private void fill(JdbcTemplate jdbc, int scale) {
         log.info("Filling scale={} (accounts {} rows)...", scale, scale * 100_000L);
         long start = System.currentTimeMillis();

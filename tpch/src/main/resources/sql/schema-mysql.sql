@@ -1,7 +1,7 @@
--- TPC-H 3NF 스키마 (8 테이블) - MySQL (InnoDB)
--- InnoDB는 클러스터드 인덱스 구조이므로 PK를 처음부터 포함한다.
--- (PK 없이 만들면 숨은 row id로 클러스터링되어 비교 실습 의미가 약해짐)
--- 보조 인덱스는 index 명령(sql/indexes-mysql.sql)으로 추가한다.
+-- TPC-H 3NF スキーマ (8 テーブル) - MySQL (InnoDB)
+-- InnoDB はクラスタ化インデックス構造なので PK を最初から含める。
+-- (PK なしで作ると隠し row id でクラスタリングされ、比較演習の意味が薄れる)
+-- 補助インデックスは index コマンド(sql/indexes-mysql.sql)で追加する。
 
 DROP TABLE IF EXISTS lineitem;
 DROP TABLE IF EXISTS orders;

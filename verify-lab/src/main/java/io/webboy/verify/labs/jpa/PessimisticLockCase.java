@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Q97 — 비관적 락은 다른 트랜잭션을 실제로 "기다리게" 한다. */
+/** Q97 — 悲観的ロックは他のトランザクションを実際に「待たせる」。 */
 @Component
 public class PessimisticLockCase extends VerificationCase {
 
@@ -37,12 +37,12 @@ public class PessimisticLockCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "비관적 락과 낙관적 락은 실제 동작이 어떻게 다릅니까?";
+        return "悲観的ロックと楽観的ロックは、実際の動作がどう違いますか?";
     }
 
     @Override
     public String claim() {
-        return "비관적 락(SELECT FOR UPDATE)은 경합 시 뒤 트랜잭션을 락 해제까지 블로킹한다 — 락 구간 안에 긴 처리를 넣으면 전체 스루풋이 떨어진다";
+        return "悲観的ロック(SELECT FOR UPDATE)は競合時に後のトランザクションをロック解放までブロックする — ロック区間内に長い処理を入れると全体のスループットが落ちる";
     }
 
     @Override
@@ -71,12 +71,12 @@ public class PessimisticLockCase extends VerificationCase {
 
         boolean started = acquired.await(5, TimeUnit.SECONDS);
 
-        // (a) 락을 걸지 않는 단순 조회는 기다리지 않는다
+        // (a) ロックをかけない単純な読み取りは待たない
         long readBegan = System.nanoTime();
         String plainRead = tx.execute(status -> notes.findById(id).orElseThrow().getText());
         long plainReadMillis = (System.nanoTime() - readBegan) / 1_000_000L;
 
-        // (b) 같은 행을 다시 FOR UPDATE 로 잡으면 holder 가 커밋할 때까지 기다린다
+        // (b) 同じ行を再び FOR UPDATE で取ると、holder がコミットするまで待つ
         AtomicReference<String> waiterText = new AtomicReference<>();
         long waitBegan = System.nanoTime();
         tx.executeWithoutResult(status -> waiterText.set(notes.findByIdForUpdate(id).orElseThrow().getText()));
@@ -84,20 +84,20 @@ public class PessimisticLockCase extends VerificationCase {
 
         holder.join(5_000);
 
-        evidence.fact("holder 가 락을 잡았는가", started);
-        evidence.fact("holder 락 보유 시간(ms)", holderElapsed.get());
-        evidence.fact("락 없는 조회 소요(ms)", plainReadMillis);
-        evidence.fact("락 없는 조회가 본 값", plainRead);
-        evidence.fact("FOR UPDATE 대기 소요(ms)", waitedMillis);
-        evidence.fact("대기 후 본 값", waiterText.get());
+        evidence.fact("holder がロックを取得したか", started);
+        evidence.fact("holder のロック保持時間(ms)", holderElapsed.get());
+        evidence.fact("ロックなし読み取りの所要(ms)", plainReadMillis);
+        evidence.fact("ロックなし読み取りが見た値", plainRead);
+        evidence.fact("FOR UPDATE の待ち時間(ms)", waitedMillis);
+        evidence.fact("待機後に見た値", waiterText.get());
 
-        evidence.expect("락 없는 조회는 블로킹되지 않는다", plainReadMillis < HOLD_MILLIS);
-        evidence.expectFlaky("FOR UPDATE 는 락 해제까지 대기한다", waitedMillis >= HOLD_MILLIS / 2);
-        evidence.expect("대기 후에는 holder 가 커밋한 값을 본다",
+        evidence.expect("ロックなし読み取りはブロックされない", plainReadMillis < HOLD_MILLIS);
+        evidence.expectFlaky("FOR UPDATE はロック解放まで待つ", waitedMillis >= HOLD_MILLIS / 2);
+        evidence.expect("待機後は holder がコミットした値を見る",
                 ("held-by-holder-" + tag).equals(waiterText.get()));
 
-        evidence.note("락 구간 안에서 외부 API 를 호출하면 그 지연이 그대로 다른 트랜잭션의 대기 시간이 된다(Q48·Q97 공통 원칙).");
-        evidence.note("락 획득 순서를 통일하지 않으면 비관적 락은 그대로 데드락이 된다 — DB-07 참고.");
+        evidence.note("ロック区間内で外部 API を呼ぶと、その遅延がそのまま他のトランザクションの待ち時間になる(Q48・Q97 共通の原則)。");
+        evidence.note("ロック取得順序を統一しないと、悲観的ロックはそのままデッドロックになる — DB-07 参照。");
     }
 
     private void sleep(long millis) {

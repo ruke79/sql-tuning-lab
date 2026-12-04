@@ -1,5 +1,5 @@
--- TPC-DS Q3 계열: 기본 Star Join (fact 1 + dim 2)
--- 튜닝 포인트: 차원 필터(d_moy, i_manufact_id) 선택도 → 조인 순서, Star Join 변환
+-- TPC-DS Q3 系: 基本的な Star Join (fact 1 + dim 2)
+-- チューニングポイント: ディメンションフィルタ(d_moy, i_manufact_id)の選択度 → 結合順序、Star Join 変換
 select
     d_year,
     i_brand_id brand_id,

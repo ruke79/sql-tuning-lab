@@ -14,11 +14,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Q148 — 노드 3대가 같은 시각에 깨어나는 분산 Cron.
+ * Q148 — ノード 3 台が同時刻に目覚める分散 Cron。
  *
- * <p>락이 없으면 3번 실행된다. 락이 있으면 1번만 실행된다. 그런데 <b>락을 잡은 노드가
- * 죽으면</b> TTL 이 만료될 때까지 아무도 못 하거나, TTL 만료 후 늦게 깨어난 노드와 겹칠 수 있다 —
- * 그래서 잡 자체의 멱등성이 마지막 보험이다.
+ * <p>ロックがなければ 3 回実行される。ロックがあれば 1 回だけ実行される。しかし<b>ロックを取ったノードが
+ * 死ぬと</b>、TTL が切れるまで誰も実行できないか、TTL 切れの後に遅れて目覚めたノードと重なりうる —
+ * だからジョブ自体の冪等性が最後の保険だ。
  */
 @Component
 public class DistributedCronCase extends VerificationCase {
@@ -45,12 +45,12 @@ public class DistributedCronCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "여러 노드에 같은 배치가 배포돼 있을 때 중복 실행을 어떻게 막습니까?";
+        return "複数ノードに同じバッチがデプロイされているとき、重複実行をどう防ぎますか?";
     }
 
     @Override
     public String claim() {
-        return "노드마다 Cron 을 걸면 같은 시각에 전부 실행된다. 원자적으로 락을 선점하면 하나만 실행되지만, 락을 잡은 노드가 죽으면 TTL 만료 전까지 아무도 실행하지 못하므로 실행 이력 감시와 잡의 멱등성이 함께 필요하다";
+        return "ノードごとに Cron を設定すると同時刻に全部実行される。アトミックにロックを先取りすれば 1 つだけ実行されるが、ロックを取ったノードが死ぬと TTL 切れまで誰も実行できないので、実行履歴の監視とジョブの冪等性が併せて必要だ";
     }
 
     @Override
@@ -59,26 +59,26 @@ public class DistributedCronCase extends VerificationCase {
         int withLock = fireAll(true);
         String afterCrash = crashScenario();
 
-        evidence.fact("노드 수", NODES);
-        evidence.fact("[락 없음] 실제 실행 횟수", withoutLock);
-        evidence.fact("[락 있음] 실제 실행 횟수", withLock);
-        evidence.fact("[락 보유 노드가 죽은 경우] 다음 노드의 실행 가능 여부", afterCrash);
+        evidence.fact("ノード数", NODES);
+        evidence.fact("[ロックなし] 実際の実行回数", withoutLock);
+        evidence.fact("[ロックあり] 実際の実行回数", withLock);
+        evidence.fact("[ロック保持ノードが死んだ場合] 次のノードが実行できるか", afterCrash);
 
-        evidence.expectEquals("락이 없으면 노드 수만큼 중복 실행된다", NODES, withoutLock);
-        evidence.expectEquals("락을 선점하면 정확히 한 노드만 실행한다", 1, withLock);
-        evidence.expectEquals("락을 잡은 노드가 죽으면 TTL 이 만료될 때까지 아무도 실행하지 못한다",
-                "TTL 만료 전: 실행 불가 / 만료 후: 실행 가능", afterCrash);
+        evidence.expectEquals("ロックがなければノード数だけ重複実行される", NODES, withoutLock);
+        evidence.expectEquals("ロックを先取りすればちょうど 1 ノードだけが実行する", 1, withLock);
+        evidence.expectEquals("ロックを取ったノードが死ぬと、TTL が切れるまで誰も実行できない",
+                "TTL 切れ前: 実行不可 / 切れた後: 実行可能", afterCrash);
 
         jdbc.execute("DROP TABLE IF EXISTS cron_lock");
         jdbc.execute("DROP TABLE IF EXISTS cron_runs");
 
-        evidence.note("Redis SETNX 든 DB 유니크 제약이든 원리는 같다 — '원자적으로 선점하고, 못 잡으면 아무것도 안 한다'. 조회 후 삽입(check-then-act)은 DB-12 에서 봤듯 동시성에서 샌다.");
-        evidence.note("TTL 은 잡의 예상 실행 시간보다 조금 길게 잡는다. 너무 짧으면 실행 중인 잡의 락이 풀려 두 번째 노드가 끼어들고(그때 필요한 것이 DB-16 의 펜싱 토큰), 너무 길면 죽었을 때 공백이 길어진다.");
-        evidence.note("락만으로는 '실행됐는지'를 보증하지 못한다. 마지막 정상 완료 시각을 따로 기록하고 '예상 주기를 넘겼는데 완료 기록이 없다'를 알림으로 잡아야 조용한 미실행을 발견한다.");
-        evidence.note("Kubernetes CronJob 도 완전한 배타 실행을 보증하지 않는다(Pod 기동이 겹칠 수 있다). 그래서 잡 자체를 멱등하게 만드는 것이 마지막 보험이다.");
+        evidence.note("Redis SETNX でも DB のユニーク制約でも原理は同じだ — 「アトミックに先取りし、取れなければ何もしない」。取得後に挿入(check-then-act)は、DB-12 で見たように並行時に漏れる。");
+        evidence.note("TTL はジョブの想定実行時間より少し長めに取る。短すぎると実行中のジョブのロックが外れて 2 台目のノードが割り込み(そのとき必要なのが DB-16 のフェンシングトークン)、長すぎると死んだときの空白が長くなる。");
+        evidence.note("ロックだけでは「実行されたか」を保証できない。最後の正常完了時刻を別に記録し、「想定周期を過ぎたのに完了記録がない」をアラートで捉えて初めて、静かな未実行に気づける。");
+        evidence.note("Kubernetes CronJob も完全な排他実行は保証しない(Pod の起動が重なりうる)。だからジョブ自体を冪等にすることが最後の保険だ。");
     }
 
-    /** 노드 N 대가 동시에 깨어난다. */
+    /** ノード N 台が同時に目覚める。 */
     private int fireAll(boolean useLock) throws Exception {
         jdbc.execute("DROP TABLE IF EXISTS cron_lock");
         jdbc.execute("DROP TABLE IF EXISTS cron_runs");
@@ -103,7 +103,7 @@ public class DistributedCronCase extends VerificationCase {
                             executed.incrementAndGet();
                         }
                     } catch (Exception ignored) {
-                        // 락 획득 실패는 정상 흐름이다
+                        // ロック取得の失敗は正常な流れだ
                     } finally {
                         done.countDown();
                     }
@@ -117,22 +117,22 @@ public class DistributedCronCase extends VerificationCase {
         return executed.get();
     }
 
-    /** 락을 잡은 노드가 죽은 뒤, TTL 만료 전후로 다음 노드가 실행할 수 있는지. */
+    /** ロックを取ったノードが死んだ後、TTL 切れの前後で次のノードが実行できるか。 */
     private String crashScenario() throws Exception {
         jdbc.execute("DROP TABLE IF EXISTS cron_lock");
         jdbc.execute("CREATE TABLE cron_lock (job text PRIMARY KEY, locked_by text, expires_at timestamptz)");
 
         try (Connection connection = dataSource.getConnection()) {
-            acquire(connection, "node-crashed", 2);       // 2초 TTL 로 잡고 그대로 죽었다고 가정
+            acquire(connection, "node-crashed", 2);       // 2 秒 TTL で取り、そのまま死んだと仮定
             boolean beforeExpiry = acquire(connection, "node-next", 30);
             Thread.sleep(2_500);
             boolean afterExpiry = acquire(connection, "node-next", 30);
-            return "TTL 만료 전: " + (beforeExpiry ? "실행 가능" : "실행 불가")
-                    + " / 만료 후: " + (afterExpiry ? "실행 가능" : "실행 불가");
+            return "TTL 切れ前: " + (beforeExpiry ? "実行可能" : "実行不可")
+                    + " / 切れた後: " + (afterExpiry ? "実行可能" : "実行不可");
         }
     }
 
-    /** 원자적 선점 — 없으면 INSERT, 있으면 만료된 경우에만 뺏는다. */
+    /** アトミックな先取り — なければ INSERT、あれば期限切れの場合にだけ奪う。 */
     private boolean acquire(Connection connection, String node, int ttlSeconds) throws Exception {
         try (var ps = connection.prepareStatement(
                 "INSERT INTO cron_lock (job, locked_by, expires_at) VALUES ('nightly', ?, now() + make_interval(secs => ?)) "

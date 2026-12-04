@@ -9,9 +9,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 쿼리를 반복 실행하여 latency 통계를 수집한다.
- * - warmup 실행으로 버퍼 캐시를 채운 뒤 측정 (cold/warm 비교를 원하면 warmup=0)
- * - 결과 행을 전부 소비(fetch)하여 실제 전송 비용까지 포함
+ * クエリを繰り返し実行して latency 統計を収集する。
+ * - warmup 実行でバッファキャッシュを満たしてから測定 (cold/warm を比較したければ warmup=0)
+ * - 結果行をすべて消費(fetch)し、実際の転送コストまで含める
  */
 public class QueryBenchmark {
 
@@ -44,7 +44,7 @@ public class QueryBenchmark {
             long n = 0;
             int cols = rs.getMetaData().getColumnCount();
             while (rs.next()) {
-                // 모든 컬럼을 실제로 읽어 lazy fetch 최적화 방지
+                // すべてのカラムを実際に読み、lazy fetch の最適化を防ぐ
                 for (int c = 1; c <= cols; c++) {
                     rs.getObject(c);
                 }
@@ -55,7 +55,7 @@ public class QueryBenchmark {
         return count == null ? 0 : count;
     }
 
-    /** ResultSet 소비 없이 DML/DDL 실행 시간 측정 */
+    /** ResultSet を消費せずに DML/DDL の実行時間を測定 */
     public double executeTimed(String sql) {
         long start = System.nanoTime();
         jdbc.execute(sql);

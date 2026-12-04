@@ -31,12 +31,12 @@ public class AsyncContextCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "@Async 메서드는 호출한 쪽의 트랜잭션과 ThreadLocal 컨텍스트를 이어받습니까?";
+        return "@Async メソッドは呼び出し側のトランザクションと ThreadLocal コンテキストを引き継ぎますか？";
     }
 
     @Override
     public String claim() {
-        return "다른 스레드에서 실행되므로 트랜잭션도 ThreadLocal 도 전파되지 않는다";
+        return "別スレッドで実行されるので、トランザクションも ThreadLocal も伝播しない";
     }
 
     @Override
@@ -52,16 +52,16 @@ public class AsyncContextCase extends VerificationCase {
                 }
             });
 
-            evidence.fact("호출 스레드", callerThread);
-            evidence.fact("비동기 실행 스레드", snapshot.get("thread"));
-            evidence.fact("비동기 쪽 트랜잭션 활성", snapshot.get("transactionActive"));
-            evidence.fact("비동기 쪽 ThreadLocal 값", snapshot.get("threadLocal"));
+            evidence.fact("呼び出し側スレッド", callerThread);
+            evidence.fact("非同期実行スレッド", snapshot.get("thread"));
+            evidence.fact("非同期側のトランザクション有効", snapshot.get("transactionActive"));
+            evidence.fact("非同期側の ThreadLocal 値", snapshot.get("threadLocal"));
 
-            evidence.expect("비동기 작업은 다른 스레드에서 실행된다", !callerThread.equals(snapshot.get("thread")));
-            evidence.expectEquals("트랜잭션이 전파되지 않는다", "false", snapshot.get("transactionActive"));
-            evidence.expectEquals("ThreadLocal 이 전파되지 않는다", "null", snapshot.get("threadLocal"));
+            evidence.expect("非同期処理は別スレッドで実行される", !callerThread.equals(snapshot.get("thread")));
+            evidence.expectEquals("トランザクションが伝播しない", "false", snapshot.get("transactionActive"));
+            evidence.expectEquals("ThreadLocal が伝播しない", "null", snapshot.get("threadLocal"));
 
-            evidence.note("MDC, SecurityContext, RequestContextHolder 도 같은 이유로 유실된다 — TaskDecorator 로 복사해야 한다.");
+            evidence.note("MDC、SecurityContext、RequestContextHolder も同じ理由で失われる — TaskDecorator でコピーする必要がある。");
         } finally {
             AsyncProbeService.CONTEXT.remove();
         }

@@ -37,12 +37,12 @@ public class BatchSizeCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "페이징이 필요해서 fetch join 을 못 쓸 때 N+1 을 어떻게 줄입니까?";
+        return "ページングが必要で fetch join を使えないとき、N+1 をどう減らしますか？";
     }
 
     @Override
     public String claim() {
-        return "@BatchSize(default_batch_fetch_size)를 쓰면 자식 조회가 IN 절로 묶여 1+N 이 1+ceil(N/batch) 로 줄어든다";
+        return "@BatchSize(default_batch_fetch_size)を使うと子の取得が IN 句にまとめられ、1+N が 1+ceil(N/batch) に減る";
     }
 
     @Override
@@ -58,15 +58,15 @@ public class BatchSizeCase extends VerificationCase {
         long naiveForPublishers = 1L + SeedService.PUBLISHERS;
         long expectedBatched = 1L + (long) Math.ceil((double) SeedService.PUBLISHERS / BATCH_SIZE);
 
-        evidence.fact("BatchSize 없음 — 부모 " + SeedService.AUTHORS + "건 SQL 수", withoutBatch);
-        evidence.fact("BatchSize " + BATCH_SIZE + " — 부모 " + SeedService.PUBLISHERS + "건 SQL 수", withBatch);
-        evidence.fact("BatchSize 없었다면 예상 SQL 수", naiveForPublishers);
-        evidence.fact("이론적 기대값 1+ceil(N/batch)", expectedBatched);
+        evidence.fact("BatchSize なし — 親 " + SeedService.AUTHORS + "件の SQL 数", withoutBatch);
+        evidence.fact("BatchSize " + BATCH_SIZE + " — 親 " + SeedService.PUBLISHERS + "件の SQL 数", withBatch);
+        evidence.fact("BatchSize がなかった場合の予想 SQL 数", naiveForPublishers);
+        evidence.fact("理論上の期待値 1+ceil(N/batch)", expectedBatched);
 
-        evidence.expect("배치 페치는 N+1 보다 SQL 수가 훨씬 적다", withBatch < naiveForPublishers);
-        evidence.expectEqualsFlaky("SQL 수가 이론값과 일치한다", expectedBatched, withBatch);
+        evidence.expect("バッチフェッチは N+1 より SQL 数がはるかに少ない", withBatch < naiveForPublishers);
+        evidence.expectEqualsFlaky("SQL 数が理論値と一致する", expectedBatched, withBatch);
 
-        evidence.note("전역 적용은 spring.jpa.properties.hibernate.default_batch_fetch_size 로 한다.");
-        evidence.note("이 랩은 전역 설정을 켜지 않았다 — 켜면 JPA-01 의 N+1 재현이 사라진다.");
+        evidence.note("全体への適用は spring.jpa.properties.hibernate.default_batch_fetch_size で行う。");
+        evidence.note("このラボではグローバル設定を有効にしていない — 有効にすると JPA-01 の N+1 再現が消える。");
     }
 }

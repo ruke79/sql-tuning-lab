@@ -5,22 +5,22 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "verify")
 public class VerifyProperties {
 
-    /** 검증 하네스 전체 활성화 여부 */
+    /** 検証ハーネス全体を有効にするか */
     private boolean enabled = true;
 
-    /** 애플리케이션 기동 직후 전체 케이스를 실행하고 콘솔에 출력할지 */
+    /** アプリケーション起動直後に全ケースを実行してコンソールに出力するか */
     private boolean runOnStartup = false;
 
-    /** 기동 실행 결과를 마크다운으로 저장할 경로 (비우면 저장하지 않음) */
+    /** 起動時実行の結果を Markdown で保存するパス (空なら保存しない) */
     private String reportPath = "build/reports/verification.md";
 
-    /** REST 엔드포인트 base path */
+    /** REST エンドポイントの base path */
     private String basePath = "/verify";
 
     private final Web web = new Web();
 
     public static class Web {
-        /** REST 엔드포인트 노출 여부 */
+        /** REST エンドポイントを公開するか */
         private boolean enabled = true;
 
         public boolean isEnabled() {

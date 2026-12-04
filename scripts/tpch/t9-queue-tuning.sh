@@ -1,62 +1,62 @@
 #!/usr/bin/env bash
-# §T-9 확장: 큐의 지연창은 워커 수와 배치 크기로 어디까지 줄어드는가.
+# §T-9 拡張: キューの遅延ウィンドウはワーカー数とバッチサイズでどこまで縮むか。
 #
-# t9-change-queue.sh 는 워커 1개 / 배치 1,000 에서 평균 4.4초 · 최대 6.7초를 쟀다.
-# 그 값은 **설정 하나의 결과**이지 큐라는 방식의 성질이 아니다. 여기서 축을 하나씩 훑는다.
+# t9-change-queue.sh はワーカー1個 / バッチ 1,000 で平均 4.4秒 · 最大 6.7秒を測った。
+# その値は**1つの設定の結果**であって、キューという方式の性質ではない。ここで軸を1つずつ走査する。
 #
-# 이 스크립트가 답하는 질문
-#   ① 배치를 키우면 지연이 주는가?             → 준다. 정확히는 "따라잡는 구간"으로 옮겨준다
-#   ② 워커를 늘리면 지연이 주는가?             → 아니다. 어느 분포에서도 도움이 안 됐다
-#   ③ 핫키가 없으면 어떻게 되는가?             → 잔량이 0 으로 돌아온다. 단 지연 자릿수는 안 바뀐다
-#   ④ 큰 배치는 저부하에서 손해 아닌가?        → 아니다. 배치 크기는 **상한**이지 목표가 아니다
-#   ⑤ 따라잡지 못하면?                         → 지연이 수렴하지 않는다. 그건 지연창이 아니라 적체다
+# このスクリプトが答える問い
+#   ① バッチを大きくすると遅延は減るか?          → 減る。正確には「追いつく区間」に移してくれる
+#   ② ワーカーを増やすと遅延は減るか?            → いいえ。どの分布でも役に立たなかった
+#   ③ ホットキーがないとどうなるか?              → 残量が 0 に戻る。ただし遅延の桁は変わらない
+#   ④ 大きなバッチは低負荷で損ではないか?        → いいえ。バッチサイズは**上限**であって目標ではない
+#   ⑤ 追いつけなければ?                          → 遅延が収束しない。それは遅延ウィンドウではなく滞留だ
 #
-# 측정 설계에서 중요한 것 두 가지
-#   · **지연창은 워커가 따라잡을 때만 의미가 있다.** 포화에서 잰 "평균 지연"은 시스템의 성질이
-#     아니라 테스트 길이의 함수다. 그래서 ①~④는 -R 로 도착률을 묶고, ⑤만 일부러 포화시킨다.
-#   · **조건은 라운드로 교차 측정한다**(§T-0 원칙 6). 한 조건을 연속 3회 재는 batch 방식은
-#     그 사이의 시간대 드리프트를 조건 차이로 착각하게 만든다. 여기서는 라운드마다
-#     전 조건을 한 번씩 돌고, 조건별 **중앙값**을 쓴다. 실제로 batch 방식 1회 측정에서는
-#     워커 축이 완전히 뒤죽박죽으로 나왔다.
+# 測定設計で重要なこと2つ
+#   · **遅延ウィンドウはワーカーが追いつくときだけ意味がある。** 飽和状態で測った「平均遅延」はシステムの性質
+#     ではなくテスト長の関数である。そこで①~④は -R で到着率を固定し、⑤だけわざと飽和させる。
+#   · **条件はラウンドで交互に測定する**(§T-0 原則 6)。1つの条件を連続3回測る batch 方式は
+#     その間の時間帯ドリフトを条件の差と誤認させる。ここではラウンドごとに
+#     全条件を1回ずつ回し、条件ごとの**中央値**を使う。実際に batch 方式の1回測定では
+#     ワーカー軸が完全にばらばらに出た。
 #
-# 사용법:
-#   ./t9-queue-tuning.sh              # 8 clients / 12초 / 목표 800 tps / 3 라운드
+# 使い方:
+#   ./t9-queue-tuning.sh              # 8 clients / 12秒 / 目標 800 tps / 3 ラウンド
 #   ./t9-queue-tuning.sh 8 12 800 3
 #
-# 선행 조건: schema → load → index 완료
-# 주의: orders.o_custkey / customer / lineitem 을 변형한다. 끝나면 재적재 권장.
+# 前提条件: schema → load → index 完了
+# 注意: orders.o_custkey / customer / lineitem を変更する。終わったら再ロード推奨。
 set -uo pipefail
 
 CLIENTS="${1:-8}"
 SECS="${2:-12}"
 RATE="${3:-800}"
 ROUNDS="${4:-3}"
-DEEP=$(( ROUNDS + 2 ))   # 핵심 두 축(①②)은 라운드를 더 준다
+DEEP=$(( ROUNDS + 2 ))   # 核心の2軸(①②)はラウンドを多めにする
 PGHOST_="${PGHOST:-localhost}"
 PGPORT_="${PGPORT:-5432}"
-# work_mem — 큰 해시·정렬이 디스크로 넘치지 않게 **이 스크립트가 여는 세션에만** 건다.
-# PGOPTIONS 는 libpq 환경변수라 psql 과 pgbench 모두에 전달된다.
-# 서버 기본값은 건드리지 않는다 — 다른 실습의 측정 조건을 바꾸지 않기 위해서다.
+# work_mem — 大きなハッシュ・ソートがディスクに溢れないよう、**このスクリプトが開くセッションだけに**かける。
+# PGOPTIONS は libpq の環境変数なので psql と pgbench の両方に渡る。
+# サーバーのデフォルト値には触れない — 他の実習の測定条件を変えないためである。
 #
-# work_mem 은 **미리 잡아 두는 양이 아니라 상한**이다. 넘칠 일이 없으면 올려도
-# 아무 일도 안 일어나고(200만 행 tpcds·SF=0.5 tpch 에서 64MB 와 4GB 가 동일),
-# **넘기는 순간부터 지배적이 된다** — 해시가 디스크로 흘러 비용이 계단처럼 뛴다.
-# 그 경계는 생각보다 낮다: t7 의 UNION 은 팩트 200만 행당 약 28.7MB 를 쓰므로
-# 기본값 64MB 를 넘기는 지점이 약 457만 행이다(억 단위가 아니다).
-# 넘치는지는 EXPLAIN 의 'Batches: N(N>1)' / 'Disk Usage' 로 판별한다.
+# work_mem は**あらかじめ確保する量ではなく上限**である。溢れることがなければ上げても
+# 何も起きず(200万行 tpcds・SF=0.5 tpch で 64MB と 4GB が同一)、
+# **超えた瞬間から支配的になる** — ハッシュがディスクに流れ、コストが階段状に跳ねる。
+# その境界は思ったより低い: t7 の UNION はファクト200万行あたり約 28.7MB を使うので、
+# デフォルト 64MB を超える地点は約 457万行である(億単位ではない)。
+# 溢れているかは EXPLAIN の 'Batches: N(N>1)' / 'Disk Usage' で判別する。
 #
-# 다만 연산 노드당·병렬 워커당 붙으므로 RAM 이 작은 장비에서는 낮춰 잡을 것:
+# ただし演算ノードごと・並列ワーカーごとにかかるので、RAM の小さいマシンでは低めにすること:
 #   WORK_MEM=512MB ./<script>.sh
 WORK_MEM="${WORK_MEM:-4096MB}"
 export PGOPTIONS="-c work_mem=$WORK_MEM"
 
 
 export PGPASSWORD=tuner
-# 클라이언트가 호스트에 있을 수도, 컨테이너 안에만 있을 수도 있다. 없다고 그냥 두면
-# psql 호출이 전부 빈 값을 돌려주고, 그 빈 값이 **다른 진단으로 둔갑한다** —
-# 실제로 "psql: command not found" 뒤에 "lineitem 에 인덱스가 없습니다"가 찍혀,
-# 사용자가 멀쩡한 DB 에 index 를 다시 돌렸다. 그래서 여기서 갈라 두고,
-# 아래 pg_precheck 이 '클라이언트 없음'과 '접속 불가'와 '인덱스 없음'을 구분해 말한다.
+# クライアントはホストにある場合も、コンテナ内にしかない場合もある。ないのを放置すると
+# psql 呼び出しがすべて空値を返し、その空値が**別の診断にすり替わる** —
+# 実際に "psql: command not found" の後に「lineitem にインデックスがありません」が出て、
+# ユーザーが正常な DB に index を再実行した。そこでここで分岐させておき、
+# 下の pg_precheck が「クライアントなし」「接続不可」「インデックスなし」を区別して伝える。
 CONTAINER="${CONTAINER:-tuninglab-postgres}"
 if command -v psql >/dev/null 2>&1; then
   PG_VIA=host
@@ -70,27 +70,27 @@ else
   PSQL(){ docker exec -i -e PGPASSWORD=tuner -e PGOPTIONS="${PGOPTIONS:-}" "$CONTAINER" psql -U tuner -d tpch -X -q "$@"; }
   PGBENCH(){ docker exec -i -e PGPASSWORD=tuner -e PGOPTIONS="${PGOPTIONS:-}" "$CONTAINER" pgbench -U tuner "$@"; }
 fi
-# 진단을 섞지 않는다 — 원인마다 다른 문장을 준다.
+# 診断を混ぜない — 原因ごとに別の文を出す。
 pg_precheck() {
   if [ "$PG_VIA" = docker ] && ! command -v docker >/dev/null 2>&1; then
-    echo "  [중단] psql 도 docker 도 없습니다. 둘 중 하나:"
+    echo "  [中断] psql も docker もありません。どちらかを用意:"
     echo "         sudo apt install postgresql-client"
     echo "         docker compose -f docker/docker-compose.yml up -d postgres"
     exit 1
   fi
-  # 이 시점에 sql() 은 아직 정의 전일 수 있다(스크립트마다 순서가 다르다).
-  # 정의돼 있는 쪽을 골라 직접 찔러 본다.
+  # この時点で sql() はまだ定義前かもしれない(スクリプトごとに順序が違う)。
+  # 定義されている方を選んで直接叩いてみる。
   local ok=""
   if declare -f PSQL >/dev/null 2>&1; then ok=$(PSQL -tAc "SELECT 1" 2>/dev/null)
   elif declare -f q >/dev/null 2>&1;    then ok=$(q "SELECT 1" 2>/dev/null); fi
   if ! printf %s "$ok" | grep -q 1; then
-    echo "  [중단] PostgreSQL 에 접속할 수 없습니다 (경로: $PG_VIA)."
-    [ "$PG_VIA" = docker ] && echo "         docker start $CONTAINER   # 컨테이너 이름이 다르면 CONTAINER=... 로 준다"
+    echo "  [中断] PostgreSQL に接続できません (経路: $PG_VIA)。"
+    [ "$PG_VIA" = docker ] && echo "         docker start $CONTAINER   # コンテナ名が違うなら CONTAINER=... で渡す"
     echo "         ./scripts/restore-lab.sh --check"
     exit 1
   fi
 }
-# 컨테이너 경로에서는 -f 로 줄 파일이 **컨테이너 안에** 있어야 한다. 경로를 바꿔 준다.
+# コンテナ経路では -f で渡すファイルが**コンテナ内に**なければならない。パスを置き換える。
 pg_stage() {
   if [ "$PG_VIA" = host ]; then printf %s "$1"; return; fi
   docker cp "$1" "$CONTAINER:/tmp/$(basename "$1")" >/dev/null 2>&1
@@ -101,18 +101,18 @@ pg_stage() {
 pg_precheck
 
 sql(){ PSQL -tAc "$1"; }
-# ── 규모 가드 ── (sql/q 정의 **뒤**여야 한다 — 앞에 뒀다가 "sql: command not found")
+# ── 規模ガード ── (sql/q の定義の**後**でなければならない — 前に置いたら "sql: command not found")
 . "$(cd "$(dirname "$0")/../.." && pwd)/scripts/_scale-guard.inc"
 scale_guard "$(sql "SELECT count(*) FROM lineitem")" 3 "$0"
 
 NIDX=$(sql "SELECT count(*) FROM pg_indexes WHERE tablename='lineitem'")
-[ "${NIDX:-0}" -lt 2 ] && { echo "  [중단] index 를 먼저 실행하세요."; exit 1; }
+[ "${NIDX:-0}" -lt 2 ] && { echo "  [中断] 先に index を実行してください。"; exit 1; }
 
-echo "§T-9 큐 튜닝 — 워커 수 × 배치 크기에 따른 지연창"
-echo "   ${CLIENTS} clients / ${SECS}초 / $(nproc) CPU / 정상 부하 목표 ${RATE} tps / ${ROUNDS} 라운드 교차"
+echo "§T-9 キューのチューニング — ワーカー数 × バッチサイズによる遅延ウィンドウ"
+echo "   ${CLIENTS} clients / ${SECS}秒 / $(nproc) CPU / 通常負荷の目標 ${RATE} tps / ${ROUNDS} ラウンド交互"
 echo
 
-# ── 스키마 ────────────────────────────────────────────────────────────
+# ── スキーマ ────────────────────────────────────────────────────────────
 PSQL >/dev/null 2>&1 <<'EOSQL'
 SET client_min_messages=warning;
 DROP TABLE IF EXISTS lineitem_denorm CASCADE;
@@ -123,15 +123,15 @@ CREATE TABLE lineitem_denorm (
   o_orderdate DATE NOT NULL, o_shippriority INTEGER NOT NULL,
   CONSTRAINT pk_ld PRIMARY KEY (l_orderkey, l_linenumber));
 CREATE INDEX ix_ld_ord ON lineitem_denorm(l_orderkey);
-CREATE INDEX ix_ld_ln  ON lineitem_denorm(l_linenumber);   -- 합성행 정리용
+CREATE INDEX ix_ld_ln  ON lineitem_denorm(l_linenumber);   -- 合成行の後片付け用
 
 DROP TABLE IF EXISTS denorm_queue;
 CREATE TABLE denorm_queue (
   id BIGSERIAL PRIMARY KEY, kind TEXT NOT NULL, k1 BIGINT NOT NULL, k2 INTEGER,
   enq_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp());
 DROP TABLE IF EXISTS denorm_stat;
--- 배치별로 항목 수 / 실제 작업 키 수 / 지연 평균·최대를 남긴다.
--- cust 경로는 따로 센다 — 합침 효과가 거기에 몰려 있기 때문이다.
+-- バッチごとに項目数 / 実際の作業キー数 / 遅延の平均・最大を残す。
+-- cust 経路は別に数える — 合流効果がそこに集中しているためである。
 CREATE TABLE denorm_stat(t TIMESTAMPTZ DEFAULT clock_timestamp(),
   applied INT, cust_items INT, cust_keys INT, avg_lag NUMERIC, max_lag NUMERIC);
 
@@ -159,17 +159,17 @@ BEGIN
   RETURN NEW;
 END $$ LANGUAGE plpgsql;
 
--- 워커는 배치가 **채워지기를 기다리지 않는다.** LIMIT batch 로 "있는 만큼" 가져간다.
--- 그래서 batch 는 상한이지 목표가 아니고, 저부하에서 큰 batch 를 써도 지연이 늘지 않는다(④).
--- **다른 실습이 남긴 같은 이름의 함수를 먼저 지운다.**
--- t9-notify-vs-poll.sh 는 denorm_drain 을 (OUT applied, OUT depth) 로 정의한다 —
--- 반환형이 record 라서 여기 INT 버전이 CREATE OR REPLACE 로 **덮이지 않는다**:
+-- ワーカーはバッチが**満たされるのを待たない。** LIMIT batch で「ある分だけ」持っていく。
+-- そのため batch は上限であって目標ではなく、低負荷で大きな batch を使っても遅延は増えない(④)。
+-- **他の実習が残した同名の関数を先に消す。**
+-- t9-notify-vs-poll.sh は denorm_drain を (OUT applied, OUT depth) で定義する —
+-- 戻り値の型が record なので、ここの INT 版が CREATE OR REPLACE で**上書きされない**:
 --   ERROR: cannot change return type of existing function
--- 그런데 이 heredoc 은 2>/dev/null 이라 그 에러가 삼켜진다. 그러면 남의 함수가 그대로
--- 살아 있고, denorm_worker 가 n := denorm_drain(batch) 에서 런타임에 죽는다:
+-- ところがこの heredoc は 2>/dev/null なのでそのエラーが飲み込まれる。すると他人の関数がそのまま
+-- 生き残り、denorm_worker が n := denorm_drain(batch) で実行時に死ぬ:
 --   ERROR: invalid input syntax for type integer: "(0,0)"
--- 워커는 아무것도 못 비우고 **표는 전부 0ms 로 찍힌다** — 실패가 측정값으로 둔갑한다.
--- 실제로 notify-vs-poll 을 먼저 돌린 환경에서 그 상태가 나왔다.
+-- ワーカーは何も空にできず、**表はすべて 0ms と出力される** — 失敗が測定値にすり替わる。
+-- 実際に notify-vs-poll を先に回した環境でその状態になった。
 DROP FUNCTION IF EXISTS denorm_drain(INT);
 CREATE OR REPLACE FUNCTION denorm_drain(batch INT DEFAULT 500) RETURNS INT AS $$
 DECLARE ck BIGINT[]; ok BIGINT[]; lk BIGINT[]; ln INT[];
@@ -231,24 +231,24 @@ BEGIN
 END $$ LANGUAGE plpgsql;
 EOSQL
 
-# ── 준비가 실제로 먹었는지 확인한다 ─────────────────────────────────
-# **위 heredoc 은 2>/dev/null 이라 실패를 삼킨다.** 삼켜진 실패는 0ms 측정값으로
-# 둔갑한다 — 워커가 못 도는데 표는 멀쩡히 찍히고 해석문이 그 0 을 서술한다.
-# 실제로 t9-notify-vs-poll 이 남긴 record 반환 denorm_drain 때문에 그 상태가 나왔다.
-# 그래서 만들어 놓고 **불러 본다.** 여기서 죽는 게 0ms 표를 믿는 것보다 낫다.
+# ── 準備が実際に効いたかを確認する ─────────────────────────────────
+# **上の heredoc は 2>/dev/null なので失敗を飲み込む。** 飲み込まれた失敗は 0ms の測定値に
+# すり替わる — ワーカーが回っていないのに表は普通に出力され、解釈文がその 0 を叙述する。
+# 実際に t9-notify-vs-poll が残した record を返す denorm_drain のせいでその状態になった。
+# そこで作ったうえで**呼んでみる。** ここで死ぬ方が 0ms の表を信じるよりましだ。
 DRAIN_RET=$(sql "SELECT pg_get_function_result(oid) FROM pg_proc WHERE proname='denorm_drain'")
 if [ "$DRAIN_RET" != "integer" ]; then
-  echo "  [중단] denorm_drain 의 반환형이 'integer' 가 아니라 '${DRAIN_RET:-없음}' 이다."
-  echo "         다른 실습(t9-notify-vs-poll)이 남긴 함수가 그대로 살아 있다는 뜻이다."
-  echo "         CREATE OR REPLACE 는 반환형을 못 바꾸므로 조용히 덮이지 않았다."
-  echo "         이 상태로 두면 워커가 런타임에 죽고 **표가 전부 0 으로 찍힌다.**"
-  echo "         고치려면:  psql -U tuner -d tpch -c 'DROP FUNCTION IF EXISTS denorm_drain(INT)'"
+  echo "  [中断] denorm_drain の戻り値の型が 'integer' ではなく '${DRAIN_RET:-なし}' だ。"
+  echo "         他の実習(t9-notify-vs-poll)が残した関数がそのまま生きているということだ。"
+  echo "         CREATE OR REPLACE は戻り値の型を変えられないので、黙って上書きされなかった。"
+  echo "         この状態のままだとワーカーが実行時に死に、**表がすべて 0 と出力される。**"
+  echo "         直すには:  psql -U tuner -d tpch -c 'DROP FUNCTION IF EXISTS denorm_drain(INT)'"
   exit 1
 fi
 CALL_ERR=$(PSQL -tAc "CALL denorm_worker(0.1, 10);" 2>&1 | grep -i "^ERROR" | head -1)
 if [ -n "$CALL_ERR" ]; then
-  echo "  [중단] 워커를 불러 봤더니 실패한다: $CALL_ERR"
-  echo "         준비 단계가 제대로 안 돌았다. 이 상태의 측정값은 전부 0 이 된다."
+  echo "  [中断] ワーカーを呼んでみたら失敗する: $CALL_ERR"
+  echo "         準備段階がちゃんと回っていない。この状態の測定値はすべて 0 になる。"
   exit 1
 fi
 
@@ -259,13 +259,13 @@ sql "DROP TRIGGER IF EXISTS t_enq_cust ON customer; DROP TRIGGER IF EXISTS t_enq
      CREATE TRIGGER t_enq_ord  AFTER UPDATE ON orders   FOR EACH ROW EXECUTE FUNCTION enq_ord();
      CREATE TRIGGER t_enq_line AFTER INSERT ON lineitem FOR EACH ROW EXECUTE FUNCTION enq_line();" >/dev/null 2>&1
 
-# ── 헬퍼 ──────────────────────────────────────────────────────────────
+# ── ヘルパー ──────────────────────────────────────────────────────────────
 full_refill(){ sql "TRUNCATE lineitem_denorm;
   INSERT INTO lineitem_denorm SELECT l.l_orderkey,l.l_linenumber,l.l_extendedprice,l.l_discount,
          l.l_shipdate,c.c_mktsegment,o.o_orderdate,o.o_shippriority
   FROM lineitem l JOIN orders o ON l.l_orderkey=o.o_orderkey
                   JOIN customer c ON o.o_custkey=c.c_custkey; ANALYZE lineitem_denorm;" >/dev/null 2>&1; }
-# 조건 사이에는 30초짜리 전량 재적재 대신 가벼운 정리 + 대사만 한다.
+# 条件の間には30秒かかる全量再ロードの代わりに、軽い後片付け + 照合だけを行う。
 light_reset(){ sql "DELETE FROM lineitem WHERE l_linenumber >= 90;
   DELETE FROM lineitem_denorm WHERE l_linenumber >= 90;
   TRUNCATE denorm_queue; TRUNCATE denorm_stat;
@@ -277,14 +277,14 @@ light_reset(){ sql "DELETE FROM lineitem WHERE l_linenumber >= 90;
     FROM truth t WHERE d.l_orderkey=t.l_orderkey AND d.l_linenumber=t.l_linenumber
      AND (d.c_mktsegment,d.o_orderdate,d.o_shippriority)
          IS DISTINCT FROM (t.c_mktsegment,t.o_orderdate,t.o_shippriority);" >/dev/null 2>&1
-  # 조건마다 사표를 치운다. 반복 UPDATE/DELETE 로 dead tuple 이 쌓이면 뒤 조건이 불리해지고,
-  # 그 누적 효과를 조건 차이로 착각하게 된다(라운드 교차만으로는 안 지워지는 편향이다).
+  # 条件ごとに死んだタプルを片付ける。繰り返しの UPDATE/DELETE で dead tuple が溜まると後の条件が不利になり、
+  # その累積効果を条件の差と誤認する(ラウンド交互だけでは消えない偏りである)。
   sql "VACUUM (ANALYZE) lineitem_denorm; VACUUM (ANALYZE) lineitem; VACUUM denorm_queue;" >/dev/null 2>&1; }
 natural(){ sql "UPDATE orders o SET o_custkey=b.o_custkey FROM orders_cust_bak b
                  WHERE o.o_orderkey=b.o_orderkey AND o.o_custkey IS DISTINCT FROM b.o_custkey;" >/dev/null 2>&1; }
 setsize(){ natural; sql "UPDATE orders SET o_custkey=1 WHERE o_orderkey <= $1;" >/dev/null 2>&1; }
-# 짝수 개일 때 가운데 두 값의 평균을 쓴다. a[NR/2] 만 취하면 **둘 중 작은 쪽**이 나와
-# 낙관적으로 편향된다 — 실제로 2라운드 측정에서 그 편향에 속았다(정정 목록 13번).
+# 偶数個のときは中央の2値の平均を使う。a[NR/2] だけを取ると**2つのうち小さい方**が出て
+# 楽観的に偏る — 実際に2ラウンドの測定でその偏りに騙された(訂正リスト 13番)。
 med(){ echo "$1"|tr ' ' '\n'|grep -v '^$'|sort -g|awk '{a[NR]=$1}
        END{if(NR%2) print a[(NR+1)/2]; else printf "%.0f\n",(a[NR/2]+a[NR/2+1])/2}'; }
 
@@ -332,8 +332,8 @@ start_workers(){ WPIDS=()
 stop_workers(){ for p in "${WPIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
                 for p in "${WPIDS[@]:-}"; do [ -n "$p" ] && wait "$p" 2>/dev/null; done; WPIDS=(); }
 
-# 한 조건 1회 → "tps 평균지연 최대지연 합침배수 처리항목 잔량 소진ms"
-run_case(){   # $1=워크로드 $2=워커수 $3=배치 $4=목표rate("" 면 무제한)
+# 1条件1回 → "tps 平均遅延 最大遅延 合流倍率 処理項目 残量 消化ms"
+run_case(){   # $1=ワークロード $2=ワーカー数 $3=バッチ $4=目標rate("" なら無制限)
   light_reset
   start_workers "$2" "$3"
   local extra=""; [ -n "${4:-}" ] && extra="-R $4"
@@ -344,7 +344,7 @@ run_case(){   # $1=워크로드 $2=워커수 $3=배치 $4=목표rate("" 면 무�
   until [ "$(sql "SELECT count(*) FROM denorm_queue")" -eq 0 ] || [ $QW -ge 400 ]; do sleep 0.1; QW=$((QW+1)); done
   e=$(date +%s%N)
   stop_workers
-  # 필드: 1=tps 2=평균지연 3=최대지연 4=합침배수 5=총처리항목 6=잔량 7=소진ms 8=배치횟수 9=배치당항목
+  # フィールド: 1=tps 2=平均遅延 3=最大遅延 4=合流倍率 5=総処理項目 6=残量 7=消化ms 8=バッチ回数 9=バッチあたり項目
   local ST; ST=$(sql "SELECT round(coalesce(sum(applied*avg_lag)/nullif(sum(applied),0),0))||' '||
                              round(coalesce(max(max_lag),0))||' '||
                              coalesce(round(sum(cust_items)::numeric/nullif(sum(cust_keys),0),1),0)||' '||
@@ -353,9 +353,9 @@ run_case(){   # $1=워크로드 $2=워커수 $3=배치 $4=목표rate("" 면 무�
   echo "${T%%.*} $ST $Q1 $(( (e-s)/1000000 )) $BT"
 }
 
-# 라운드 교차 실행기. CELLS 배열(문자열 "워커:배치")을 라운드마다 한 번씩 돈다.
+# ラウンド交互の実行器。CELLS 配列(文字列 "ワーカー:バッチ")をラウンドごとに1回ずつ回る。
 declare -A ACC
-sweep(){   # $1=워크로드 $2=rate $3=라운드수 $4...=셀들
+sweep(){   # $1=ワークロード $2=rate $3=ラウンド数 $4...=セル群
   local wl="$1" rate="$2" rounds="$3"; shift 3
   local cells=("$@") c
   for c in "${cells[@]}"; do ACC[$c]=""; done
@@ -367,100 +367,100 @@ sweep(){   # $1=워크로드 $2=rate $3=라운드수 $4...=셀들
   done
 }
 col(){ echo "${ACC[$1]}" | tr '|' '\n' | grep -v '^$' | awk -v n="$2" '{print $n}' | tr '\n' ' '; }
-# 라운드 간 산포를 같이 낸다. 중앙값만 내면 "조건 차이"와 "그날의 운"을 구분할 수 없다.
+# ラウンド間のばらつきも一緒に出す。中央値だけだと「条件の差」と「その日の運」を区別できない。
 rng(){ echo "$1"|tr ' ' '\n'|grep -v '^$'|sort -g|awk '{a[NR]=$1} END{print a[1]"~"a[NR]}'; }
-show(){ # $1=셀 $2=라벨1 $3=라벨2
+show(){ # $1=セル $2=ラベル1 $3=ラベル2
   printf "  %-7s %-7s %8s %10s %-14s %10s %8s %8s\n" "$2" "$3" \
     "$(med "$(col "$1" 1)")" "$(med "$(col "$1" 2)")" "$(rng "$(col "$1" 2)")" \
-    "$(med "$(col "$1" 3)")" "$(med "$(col "$1" 4)")배" "$(med "$(col "$1" 6)")"; }
+    "$(med "$(col "$1" 3)")" "$(med "$(col "$1" 4)")倍" "$(med "$(col "$1" 6)")"; }
 hdr(){ printf "  %-7s %-7s %8s %10s %-14s %10s %8s %8s\n" "$1" "$2" \
-         "달성tps" "지연중앙" "지연범위(ms)" "최대지연ms" "합침" "잔량"; }
-# **해석문에 숫자를 박아 두지 않는다.** sweep 이 셀 데이터를 덮어쓰므로, 각 절이 끝나는
-# 자리에서 그 절의 값을 변수에 잡아 둔 뒤 해석에서 쓴다. 예전에는 옛 실행의 숫자
-# (121ms · 1581ms · 81→182→601 · 합침 1.2배 …)가 그대로 박혀 있어, 표와 해설이
-# 거의 전부 어긋났다 — 사용자 실행에서 ③ 표는 12/11/11ms 인데 해설은 81/182/601 을 말했다.
-lat(){ med "$(col "$1" 2)"; }          # 지연 중앙값
-rngo(){ rng "$(col "$1" 2)"; }         # 지연 범위 "a~b"
-fold(){ med "$(col "$1" 4)"; }         # 합침 배수
-qlen(){ med "$(col "$1" 6)"; }         # 잔량
-width(){ awk -F'~' '{printf "%d", ($2+0)-($1+0)}' <<<"$1"; }   # 범위 폭
+         "達成tps" "遅延中央" "遅延範囲(ms)" "最大遅延ms" "合流" "残量"; }
+# **解釈文に数字を埋め込まない。** sweep がセルのデータを上書きするので、各節が終わる
+# 箇所でその節の値を変数に取っておき、解釈で使う。以前は古い実行の数字
+# (121ms · 1581ms · 81→182→601 · 合流 1.2倍 …)がそのまま埋め込まれていて、表と解説が
+# ほぼすべて食い違った — ユーザーの実行で ③ の表は 12/11/11ms なのに解説は 81/182/601 を語っていた。
+lat(){ med "$(col "$1" 2)"; }          # 遅延の中央値
+rngo(){ rng "$(col "$1" 2)"; }         # 遅延の範囲 "a~b"
+fold(){ med "$(col "$1" 4)"; }         # 合流倍率
+qlen(){ med "$(col "$1" 6)"; }         # 残量
+width(){ awk -F'~' '{printf "%d", ($2+0)-($1+0)}' <<<"$1"; }   # 範囲の幅
 
-# ── ① 배치 스윕 (편중, 워커 1개 고정) ─────────────────────────────────
-echo "── ① 배치 크기 스윕 · 편중 워크로드 · 워커 1개 · -R ${RATE} (${DEEP}라운드 중앙값) ──"
+# ── ① バッチスイープ (偏り、ワーカー1個固定) ─────────────────────────────────
+echo "── ① バッチサイズのスイープ · 偏ったワークロード · ワーカー1個 · -R ${RATE} (${DEEP}ラウンドの中央値) ──"
 setsize 5000; full_refill
 sweep /tmp/t9t_skew.sql "$RATE" "$DEEP" "1:100" "1:500" "1:2000"
-hdr "워커" "배치"
+hdr "ワーカー" "バッチ"
 for B in 100 500 2000; do show "1:$B" "1" "$B"; done
 S1_100=$(lat 1:100); S1_2000=$(lat 1:2000)
 G1_100=$(rngo 1:100); G1_2000=$(rngo 1:2000)
 W1_100=$(width "$G1_100"); W1_2000=$(width "$G1_2000")
 if awk -v a="$S1_100" -v b="$S1_2000" 'BEGIN{exit !(a>b*1.5)}'; then
-  echo "  → 배치 2000 의 중앙값이 배치 100 보다 낮다(${S1_2000} vs ${S1_100}ms)."
+  echo "  → バッチ 2000 の中央値がバッチ 100 より低い(${S1_2000} vs ${S1_100}ms)。"
 else
-  echo "  → 이번 실행에서는 **중앙값 자체는 배치를 키워도 안 낮아졌다**(100:${S1_100} / 2000:${S1_2000}ms)."
+  echo "  → 今回の実行では**中央値そのものはバッチを大きくしても下がらなかった**(100:${S1_100} / 2000:${S1_2000}ms)。"
 fi
 if [ "${W1_2000:-0}" -lt "${W1_100:-0}" ]; then
-  echo "     **달라진 것은 범위다** — 100 은 ${G1_100}, 2000 은 ${G1_2000} (폭 ${W1_100} → ${W1_2000}ms)."
-  echo "     넓은 범위는 '느리다'가 아니라 **따라잡기가 불안정하다**는 뜻이다."
+  echo "     **変わったのは範囲だ** — 100 は ${G1_100}、2000 は ${G1_2000} (幅 ${W1_100} → ${W1_2000}ms)。"
+  echo "     広い範囲は「遅い」ではなく**追いつきが不安定**だという意味だ。"
 else
-  echo "     범위도 좁아지지 않았다(100: ${G1_100} / 2000: ${G1_2000}) — 이 실행에서는 배치 효과가 안 보인다."
+  echo "     範囲も狭まらなかった(100: ${G1_100} / 2000: ${G1_2000}) — この実行ではバッチの効果が見えない。"
 fi
-echo "     따라잡으면 수백 ms, 한 번 밀리면 적체가 자기 자신을 키워 수천 ms 로 간다 — 쌍봉 분포다."
-echo "     즉 배치 크기가 정하는 것은 평균 지연이 아니라 **안정 구간에 있느냐**다."
-echo "     (다만 포화 부하에서는 이 이득도 사라진다. ⑤ 참조)"
+echo "     追いつけば数百 ms、一度遅れると滞留が自分自身を膨らませて数千 ms になる — 二峰性の分布だ。"
+echo "     つまりバッチサイズが決めるのは平均遅延ではなく**安定区間にいるかどうか**だ。"
+echo "     (ただし飽和負荷ではこの利得も消える。⑤ 参照)"
 echo
 
-# ── ② 워커 스윕 (편중, 배치 2000 고정) ────────────────────────────────
-echo "── ② 워커 수 스윕 · 편중 워크로드 · 배치 2000 · -R ${RATE} (${DEEP}라운드 중앙값) ──"
+# ── ② ワーカースイープ (偏り、バッチ 2000 固定) ────────────────────────────────
+echo "── ② ワーカー数のスイープ · 偏ったワークロード · バッチ 2000 · -R ${RATE} (${DEEP}ラウンドの中央値) ──"
 sweep /tmp/t9t_skew.sql "$RATE" "$DEEP" "1:2000" "2:2000" "4:2000"
-hdr "워커" "배치"
+hdr "ワーカー" "バッチ"
 for W in 1 2 4; do show "$W:2000" "$W" "2000"; done
 S2_1=$(lat 1:2000); S2_2=$(lat 2:2000); S2_4=$(lat 4:2000)
-echo "  → 워커 수별 지연 중앙값: 1개 ${S2_1} / 2개 ${S2_2} / 4개 ${S2_4}ms."
+echo "  → ワーカー数別の遅延中央値: 1個 ${S2_1} / 2個 ${S2_2} / 4個 ${S2_4}ms。"
 if awk -v a="$S2_1" -v b="$S2_4" 'BEGIN{exit !(b>a*1.2)}'; then
-  echo "     **늘려서 얻는 것이 없다** — 4개가 오히려 나쁘다."
+  echo "     **増やして得るものがない** — 4個がむしろ悪い。"
 else
-  echo "     **늘려서 얻는 것이 없다** — 서로 구분되지 않는다."
+  echo "     **増やして得るものがない** — 互いに区別がつかない。"
 fi
-echo "     워커들이 전부 같은 고객1의 denorm 행을 갱신하려 하므로 서로를 기다리고,"
-echo "     4 CPU 짜리 장비에서 8개 클라이언트와 CPU 도 나눠 갖는다."
+echo "     ワーカーがすべて同じ顧客1の denorm 行を更新しようとするので互いを待ち、"
+echo "     4 CPU のマシンで 8個のクライアントと CPU も分け合う。"
 echo
 
-# ── ③ 대조: 핫키가 없으면 ─────────────────────────────────────────────
-echo "── ③ 대조 · 자연 분포(핫키 없음) · 배치 2000 · -R ${RATE} ──"
+# ── ③ 対照: ホットキーがなければ ─────────────────────────────────────────────
+echo "── ③ 対照 · 自然な分布(ホットキーなし) · バッチ 2000 · -R ${RATE} ──"
 natural; full_refill
 sweep /tmp/t9t_nat.sql "$RATE" "$ROUNDS" "1:2000" "2:2000" "4:2000"
-hdr "워커" "배치"
+hdr "ワーカー" "バッチ"
 for W in 1 2 4; do show "$W:2000" "$W" "2000"; done
 N3_1=$(lat 1:2000); N3_2=$(lat 2:2000); N3_4=$(lat 4:2000)
-echo "  → 워커 1개에서 잔량 $(qlen 1:2000), 합침배수 $(fold 1:2000)배 — 접을 것이 없다는 뜻이다."
+echo "  → ワーカー1個で残量 $(qlen 1:2000)、合流倍率 $(fold 1:2000)倍 — まとめるものがないという意味だ。"
 if awk -v a="$N3_1" -v b="$N3_4" 'BEGIN{exit !(b>a*1.3)}'; then
-  echo "  ※ 그런데 여기서도 워커를 늘리면 **지연이 는다**(${N3_1} → ${N3_2} → ${N3_4}ms). 핫키가 없으니"
-  echo "     행 경합은 아니다. CPU 를 클라이언트와 나눠 쓰는 비용이다."
-  echo "     즉 '워커를 늘리면 빨라진다'는 어느 분포에서도 성립하지 않았다."
+  echo "  ※ ところがここでもワーカーを増やすと**遅延が増える**(${N3_1} → ${N3_2} → ${N3_4}ms)。ホットキーがないので"
+  echo "     行の競合ではない。CPU をクライアントと分け合うコストだ。"
+  echo "     つまり「ワーカーを増やせば速くなる」はどの分布でも成り立たなかった。"
 else
-  echo "  ※ 이번 실행에서는 워커 수가 지연을 거의 안 바꿨다(${N3_1} → ${N3_2} → ${N3_4}ms)."
-  echo "     늘려서 **나빠지지는 않았지만 좋아지지도 않았다** — 접을 것이 없으니 당연하다."
+  echo "  ※ 今回の実行ではワーカー数が遅延をほとんど変えなかった(${N3_1} → ${N3_2} → ${N3_4}ms)。"
+  echo "     増やして**悪くはならなかったが良くもならなかった** — まとめるものがないので当然だ。"
 fi
-echo "  ※ 한편 W1 기준 지연은 편중(①의 ${S1_2000}ms, ②의 ${S2_1}ms)과 비교해 볼 것."
-echo "     워크로드가 자릿수를 바꾸는 건 **따라잡지 못하게 될 때**이지, 편중 그 자체가 아니다."
+echo "  ※ 一方、W1 基準の遅延は偏りあり(①の ${S1_2000}ms、②の ${S2_1}ms)と比べてみること。"
+echo "     ワークロードが桁を変えるのは**追いつけなくなったとき**であって、偏りそのものではない。"
 echo
 
-# ── ④ 큰 배치는 저부하에서 손해인가 ───────────────────────────────────
-echo "── ④ 배치는 상한인가 목표인가 · 자연 분포 · 저부하 -R 200 · 워커 1개 ──"
+# ── ④ 大きなバッチは低負荷で損か ───────────────────────────────────
+echo "── ④ バッチは上限か目標か · 自然な分布 · 低負荷 -R 200 · ワーカー1個 ──"
 sweep /tmp/t9t_nat.sql 200 "$ROUNDS" "1:100" "1:2000"
-hdr "워커" "배치"
+hdr "ワーカー" "バッチ"
 for B in 100 2000; do show "1:$B" "1" "$B"; done
-echo "  → 두 값이 사실상 같다. 워커는 배치가 채워지기를 기다리지 않고 'LIMIT batch 로 있는 만큼'"
-echo "     가져가기 때문이다. 즉 **batch 는 상한이지 목표가 아니고, 큰 값으로 두어 손해가 없다.**"
-echo "     (배치가 찰 때까지 기다리는 설계였다면 여기서 큰 배치가 훨씬 불리하게 나왔을 것이다.)"
+echo "  → 2つの値は事実上同じだ。ワーカーはバッチが満たされるのを待たず「LIMIT batch である分だけ」"
+echo "     持っていくからである。つまり**batch は上限であって目標ではなく、大きな値にしても損はない。**"
+echo "     (バッチが満ちるまで待つ設計だったら、ここで大きなバッチがはるかに不利に出たはずだ。)"
 echo
 
-# ── ⑤ 포화: 배치를 키우면 용량이 느는가 ───────────────────────────────
-echo "── ⑤ 포화 부하(무제한) · 편중 · 워커 1개 · 배치 스윕 (${ROUNDS}라운드 중앙값) ──"
+# ── ⑤ 飽和: バッチを大きくすると容量は増えるか ───────────────────────────────
+echo "── ⑤ 飽和負荷(無制限) · 偏り · ワーカー1個 · バッチスイープ (${ROUNDS}ラウンドの中央値) ──"
 setsize 5000; full_refill
 sweep /tmp/t9t_skew.sql "" "$ROUNDS" "1:100" "1:500" "1:2000"
-printf "  %-8s %8s %11s %9s %11s %11s %9s\n" "배치" "부하tps" "평균지연ms" "배치횟수" "배치당항목" "총처리항목" "적체"
+printf "  %-8s %8s %11s %9s %11s %11s %9s\n" "バッチ" "負荷tps" "平均遅延ms" "バッチ回数" "バッチあたり項目" "総処理項目" "滞留"
 for B in 100 500 2000; do
   NB=$(med "$(col "1:$B" 8)"); PB=$(med "$(col "1:$B" 9)")
   printf "  %-8s %8s %11s %9s %11s %11s %9s\n" "$B" \
@@ -468,49 +468,49 @@ for B in 100 500 2000; do
     "$(awk -v a=$NB -v b=$PB 'BEGIN{printf "%d",a*b}')" "$(med "$(col "1:$B" 6)")"
 done
 D5_100=$(lat 1:100); D5_2000=$(lat 1:2000); Q5_100=$(qlen 1:100); Q5_2000=$(qlen 1:2000)
-echo "  → 배치를 8배 키우면 배치당 항목은 늘지만 배치 횟수가 그만큼 준다."
-echo "     **총 처리항목은 거의 변하지 않는다** — 포화에서 배치 크기는 용량을 사주지 않는다."
-echo "     여기서의 '평균지연'도 시스템의 성질이 아니라 적체가 자라는 속도의 함수일 뿐이다."
+echo "  → バッチを8倍にするとバッチあたりの項目は増えるが、バッチ回数がその分減る。"
+echo "     **総処理項目はほとんど変わらない** — 飽和状態ではバッチサイズは容量を買ってくれない。"
+echo "     ここでの「平均遅延」もシステムの性質ではなく、滞留が育つ速度の関数にすぎない。"
 echo
 
-echo "해석:"
-echo "  · 지연창은 연속적으로 변하는 값이 아니다. **따라잡느냐 아니냐**가 자릿수를 정한다."
-echo "    - ①의 배치 2000: 중앙 ${S1_2000}ms, 범위 ${G1_2000}"
-echo "    - ①의 배치 100 : 중앙 ${S1_100}ms, 범위 ${G1_100}   ← 범위 폭이 ${W1_100}ms 로 넓다면 그게 불안정 신호다"
-echo "    - ⑤ 포화: 평균지연 100:${D5_100} / 2000:${D5_2000}ms, 적체 ${Q5_100} / ${Q5_2000}"
-echo "      적체가 0 으로 안 돌아오면 그건 지연창이 아니라 **적체**다 — 지연 수치의 뜻이 달라진다."
-echo "    같은 설정에서도 라운드마다 두 구간을 오가므로 **범위를 같이 봐야** 판단이 선다."
-echo "  · 배치 크기가 하는 일은 지연을 줄이는 게 아니라 **그 경계를 옮기는 것**이다."
-echo "    'LIMIT batch' 설계라 저부하 손해가 없으니(④) 넉넉히 잡는 쪽이 기본값이다."
-echo "    단 포화에서는 총 처리항목이 거의 같다(⑤) — 경계를 옮길 뿐 용량을 사주지는 않는다."
-echo "  · 워커 수는 **어느 분포에서도 도움이 안 됐다.** 편중에서는 같은 행을 두고 직렬화하고(②),"
-echo "    자연 분포에서도 좋아지지 않았다(③: ${N3_1} → ${N3_2} → ${N3_4}ms)."
-echo "    워커를 늘리는 것은 전파 경로가 CPU 여유가 있고 키가 흩어져 있을 때만 의미가 있다."
-echo "  → 튜닝 순서: (1) 지금 따라잡고 있는지부터 본다(잔량이 0 으로 돌아오는가)"
-echo "     (2) 아니면 배치를 키워 경계를 옮긴다  (3) 그래도 안 되면 워커가 아니라 **모델**을 본다 —"
-echo "     그 컬럼을 반정규화하지 않거나, 핫 계정을 쪼개 팬아웃 자체를 줄여야 한다."
+echo "解釈:"
+echo "  · 遅延ウィンドウは連続的に変わる値ではない。**追いつくかどうか**が桁を決める。"
+echo "    - ①のバッチ 2000: 中央 ${S1_2000}ms、範囲 ${G1_2000}"
+echo "    - ①のバッチ 100 : 中央 ${S1_100}ms、範囲 ${G1_100}   ← 範囲の幅が ${W1_100}ms と広ければ、それが不安定のシグナルだ"
+echo "    - ⑤ 飽和: 平均遅延 100:${D5_100} / 2000:${D5_2000}ms、滞留 ${Q5_100} / ${Q5_2000}"
+echo "      滞留が 0 に戻らなければ、それは遅延ウィンドウではなく**滞留**だ — 遅延の数値の意味が変わる。"
+echo "    同じ設定でもラウンドごとに2つの区間を行き来するので、**範囲も一緒に見て**初めて判断できる。"
+echo "  · バッチサイズがすることは遅延を減らすことではなく、**その境界を移すこと**だ。"
+echo "    「LIMIT batch」設計なので低負荷での損がなく(④)、余裕を持って取る方がデフォルトだ。"
+echo "    ただし飽和状態では総処理項目がほぼ同じだ(⑤) — 境界を移すだけで容量は買ってくれない。"
+echo "  · ワーカー数は**どの分布でも役に立たなかった。** 偏りありでは同じ行を巡って直列化し(②)、"
+echo "    自然な分布でも良くならなかった(③: ${N3_1} → ${N3_2} → ${N3_4}ms)。"
+echo "    ワーカーを増やすのは、伝播経路に CPU の余裕がありキーが散らばっているときだけ意味がある。"
+echo "  → チューニングの順序: (1) 今追いついているかをまず見る(残量が 0 に戻るか)"
+echo "     (2) でなければバッチを大きくして境界を移す  (3) それでも駄目ならワーカーではなく**モデル**を見る —"
+echo "     その列を非正規化しないか、ホットアカウントを分割してファンアウト自体を減らす必要がある。"
 echo
-echo "  ※ 비교는 **같은 스윕 안에서만** 유효하다. ①의 (워커1·배치2000)은 ${S1_2000}ms, ②의 같은"
-echo "     조건은 ${S2_1}ms 로 $(awk -v a="$S1_2000" -v b="$S2_1" 'BEGIN{x=(a>b)?a/b:b/a; printf "%.1f", x}')배 차이가 났다 —"
-echo "     같은 설정인데도 그렇다. 라운드 교차는 스윕 **내부**의 드리프트만 지운다."
-echo "     스윕끼리의 절대값 비교는 하지 말 것."
+echo "  ※ 比較は**同じスイープの中でだけ**有効だ。①の(ワーカー1・バッチ2000)は ${S1_2000}ms、②の同じ"
+echo "     条件は ${S2_1}ms で $(awk -v a="$S1_2000" -v b="$S2_1" 'BEGIN{x=(a>b)?a/b:b/a; printf "%.1f", x}')倍の差が出た —"
+echo "     同じ設定なのにそうだ。ラウンド交互はスイープ**内部**のドリフトしか消さない。"
+echo "     スイープ同士の絶対値比較はしないこと。"
 echo
-# 명령을 찍기만 하면 안 된다 — 트리거는 원본의 모든 쓰기에 발화한다. 직접 되돌린다.
-echo "정리:"
+# コマンドを表示するだけではいけない — トリガは元テーブルのすべての書き込みで発火する。自分で元に戻す。
+echo "後片付け:"
 if [ "${KEEP:-0}" = "1" ]; then
-  echo "  KEEP=1 — 남겨 둔다. ⚠️ t_enq% 트리거가 남으면 이후 모든 쓰기에 발화한다."
+  echo "  KEEP=1 — 残しておく。⚠️ t_enq% トリガが残ると以降のすべての書き込みで発火する。"
 else
   sql "UPDATE orders o SET o_custkey=b.o_custkey FROM orders_cust_bak b
        WHERE o.o_orderkey=b.o_orderkey AND o.o_custkey IS DISTINCT FROM b.o_custkey;" >/dev/null 2>&1
   sql "DELETE FROM lineitem WHERE l_linenumber >= 90;" >/dev/null 2>&1
   sql "DROP TRIGGER IF EXISTS t_enq_cust ON customer;
        DROP TRIGGER IF EXISTS t_enq_ord ON orders;
-       DROP TRIGGER IF EXISTS t_enq_line ON lineitem;   # 이름을 t_enq_li 로 잘못 적어 안 지워지고 있었다
+       DROP TRIGGER IF EXISTS t_enq_line ON lineitem;   -- 名前を t_enq_li と書き間違えて消えていなかった
        DROP TABLE IF EXISTS lineitem_denorm, denorm_queue, denorm_stat, orders_cust_bak;" >/dev/null 2>&1
   LT=$(sql "SELECT count(*) FROM pg_trigger WHERE tgname LIKE 't\\_sync%' OR tgname LIKE 't\\_enq%'")
   LR=$(sql "SELECT count(*) FROM lineitem WHERE l_linenumber >= 90")
-  echo "  트리거·큐/denorm 테이블·합성 행을 지우고 orders.o_custkey 를 되돌렸다."
-  echo "  남은 트리거 ${LT} / 합성 lineitem 행 ${LR}   (둘 다 0 이어야 한다)"
-  echo "  ※ customer.c_mktsegment 는 측정 중 바뀐 채다. 문서 실측과 맞추려면"
-  echo "    ./scripts/restore-lab.sh --force-tpch 로 재적재한다."
+  echo "  トリガ・キュー/denorm テーブル・合成行を消し、orders.o_custkey を元に戻した。"
+  echo "  残ったトリガ ${LT} / 合成 lineitem 行 ${LR}   (どちらも 0 でなければならない)"
+  echo "  ※ customer.c_mktsegment は測定中に変わったままだ。ドキュメントの実測と合わせるには"
+  echo "    ./scripts/restore-lab.sh --force-tpch で再ロードする。"
 fi

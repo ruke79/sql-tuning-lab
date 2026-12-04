@@ -11,11 +11,11 @@ import java.sql.Connection;
 import java.sql.SQLException;
 
 /**
- * Q16 · Q17 — maxLifetime 은 왜 "DB 가 끊는 시간보다 짧아야" 하는가.
+ * Q16 · Q17 — maxLifetime はなぜ「DB が切断する時間より短く」なければならないのか。
  *
- * <p>DB(또는 경로상의 방화벽)가 먼저 끊은 커넥션을 풀이 "아직 살아 있다"고 믿고 계속 쥐고 있으면,
- * 다음에 그것을 빌린 요청이 <b>원인을 알기 어려운 통신 오류</b>로 죽는다. 여기서는 PostgreSQL 의
- * {@code idle_session_timeout} 으로 서버가 먼저 끊는 상황을 만들어 그 오류를 실제로 재현한다.
+ * <p>DB(または経路上のファイアウォール)が先に切断したコネクションを、プールが「まだ生きている」と信じて保持し続けると、
+ * 次にそれを借りたリクエストが<b>原因の分かりにくい通信エラー</b>で落ちる。ここでは PostgreSQL の
+ * {@code idle_session_timeout} でサーバーが先に切断する状況を作り、そのエラーを実際に再現する。
  */
 @Component
 public class MaxLifetimeCase extends VerificationCase {
@@ -47,63 +47,63 @@ public class MaxLifetimeCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "HikariCP 의 maxLifetime 은 DB 설정과 어떻게 연동해야 합니까?";
+        return "HikariCP の maxLifetime は DB の設定とどう連動させるべきですか？";
     }
 
     @Override
     public String claim() {
-        return "DB 나 경로상의 장비가 먼저 끊은 커넥션을 풀이 쥐고 있으면 다음 요청이 원인 불명의 통신 오류로 죽는다. maxLifetime 을 서버 타임아웃보다 짧게 두면 풀이 먼저 버리므로 그 오류가 사라진다";
+        return "DB や経路上の機器が先に切断したコネクションをプールが保持していると、次のリクエストが原因不明の通信エラーで落ちる。maxLifetime をサーバーのタイムアウトより短くすればプールが先に破棄するので、そのエラーは消える";
     }
 
     @Override
     public boolean nondeterministic() {
-        return true;   // 타이밍에 좌우된다
+        return true;   // タイミングに左右される
     }
 
     @Override
     protected void verify(Evidence evidence) throws Exception {
         String rawAfterKill = rawConnectionAfterServerKill();
-        Pooled tooLong = attempt(30_000L);    // 서버가 먼저 끊는 설정
-        Pooled shortEnough = attempt(700L);   // 풀이 먼저 버리는 설정
+        Pooled tooLong = attempt(30_000L);    // サーバーが先に切断する設定
+        Pooled shortEnough = attempt(700L);   // プールが先に破棄する設定
 
-        evidence.fact("서버 측 idle_session_timeout(ms)", SERVER_IDLE_TIMEOUT_MILLIS);
-        evidence.fact("풀 없이 죽은 커넥션을 그대로 쓴 결과", rawAfterKill);
-        evidence.fact("[maxLifetime 30초 = 서버보다 김] 재사용 결과", tooLong.outcome);
-        evidence.fact("[maxLifetime 30초] 물리 커넥션이 교체됐는가", tooLong.replaced);
-        evidence.fact("[maxLifetime 0.7초 = 서버보다 짧음] 재사용 결과", shortEnough.outcome);
-        evidence.fact("[maxLifetime 0.7초] 물리 커넥션이 교체됐는가", shortEnough.replaced);
+        evidence.fact("サーバー側 idle_session_timeout(ms)", SERVER_IDLE_TIMEOUT_MILLIS);
+        evidence.fact("プールなしで死んだコネクションをそのまま使った結果", rawAfterKill);
+        evidence.fact("[maxLifetime 30秒 = サーバーより長い] 再利用の結果", tooLong.outcome);
+        evidence.fact("[maxLifetime 30秒] 物理コネクションが入れ替わったか", tooLong.replaced);
+        evidence.fact("[maxLifetime 0.7秒 = サーバーより短い] 再利用の結果", shortEnough.outcome);
+        evidence.fact("[maxLifetime 0.7秒] 物理コネクションが入れ替わったか", shortEnough.replaced);
 
-        evidence.expect("서버가 먼저 끊은 커넥션을 검증 없이 쓰면 요청이 통신 오류로 죽는다",
-                !rawAfterKill.equals("정상"));
-        evidence.expectEquals("풀은 대여 시 검증으로 그 오류를 애플리케이션에 노출하지 않는다",
-                "정상", tooLong.outcome);
-        evidence.expect("대신 죽은 커넥션이 조용히 폐기되고 새 물리 커넥션으로 교체된다", tooLong.replaced);
-        evidence.expectEquals("maxLifetime 을 짧게 두면 애초에 죽은 커넥션을 갖지 않는다",
-                "정상", shortEnough.outcome);
+        evidence.expect("サーバーが先に切断したコネクションを検証なしで使うと、リクエストが通信エラーで落ちる",
+                !rawAfterKill.equals("正常"));
+        evidence.expectEquals("プールは貸出時の検証により、そのエラーをアプリケーションに見せない",
+                "正常", tooLong.outcome);
+        evidence.expect("代わりに死んだコネクションが黙って破棄され、新しい物理コネクションに入れ替わる", tooLong.replaced);
+        evidence.expectEquals("maxLifetime を短くすれば、そもそも死んだコネクションを持たない",
+                "正常", shortEnough.outcome);
 
-        evidence.note("풀이 '오류를 안 보여 준다'는 것이 '문제가 없다'는 뜻은 아니다. 죽은 커넥션을 매번 새로 만드는 만큼 지연과 부하가 생기고, 대여 시 검증조차 통과해 버리는 미묘한 시점(검증 직후 서버가 끊는 경우)에는 그대로 실패한다.");
-        evidence.note("HikariCP 는 maxLifetime 에 수 % 의 편차를 줘서 모든 커넥션이 동시에 폐기되는 것을 피한다 — 그 부분은 맡겨도 된다.");
-        evidence.note("실무에서 더 무서운 것은 DB 가 아니라 경로상의 NLB·방화벽이다. DB 설정만 보고 안심하지 말고 '경로에서 가장 짧은 타임아웃'을 기준으로 잡는다.");
-        evidence.note("보험으로 keepaliveTime 을 켜면 유휴 커넥션에 주기적으로 가벼운 검증을 보내 경로가 살아 있는 것으로 보이게 한다. 다만 대증요법이고, 근본은 maxLifetime 쪽이다.");
-        evidence.note("이 케이스는 서버 측 idle_session_timeout 으로 '먼저 끊는 쪽'을 만들었다. 실제 장애에서는 이 타임아웃이 DB 의 wait_timeout 이거나 LB 의 유휴 타임아웃이다.");
+        evidence.note("プールが「エラーを見せない」ことは「問題がない」という意味ではない。死んだコネクションを毎回作り直す分だけ遅延と負荷が生じ、貸出時の検証すら通過してしまう微妙なタイミング(検証直後にサーバーが切断する場合)ではそのまま失敗する。");
+        evidence.note("HikariCP は maxLifetime に数 % のばらつきを持たせ、すべてのコネクションが同時に破棄されるのを避けている — その部分は任せてよい。");
+        evidence.note("実務でより怖いのは DB ではなく経路上の NLB・ファイアウォールだ。DB の設定だけを見て安心せず、「経路上で最も短いタイムアウト」を基準にする。");
+        evidence.note("保険として keepaliveTime を有効にすると、アイドルコネクションに定期的に軽い検証を送り、経路が生きているように見せられる。ただし対症療法であり、根本は maxLifetime の側だ。");
+        evidence.note("このケースはサーバー側の idle_session_timeout で「先に切断する側」を作った。実際の障害では、このタイムアウトは DB の wait_timeout か LB のアイドルタイムアウトである。");
     }
 
-    /** 풀 없이(=검증 없이) 서버가 끊은 커넥션을 그대로 쓰면 애플리케이션이 보는 오류. */
+    /** プールなしで(=検証なしで)サーバーが切断したコネクションをそのまま使ったときにアプリケーションが見るエラー。 */
     private String rawConnectionAfterServerKill() throws Exception {
         try (Connection connection = java.sql.DriverManager.getConnection(jdbcUrl, username, password)) {
             connection.createStatement().execute("SET idle_session_timeout = " + SERVER_IDLE_TIMEOUT_MILLIS);
             connection.createStatement().execute("SELECT 1");
-            Thread.sleep(SERVER_IDLE_TIMEOUT_MILLIS + 1_500);   // 서버가 세션을 끊는다
+            Thread.sleep(SERVER_IDLE_TIMEOUT_MILLIS + 1_500);   // サーバーがセッションを切断する
             try {
                 connection.createStatement().execute("SELECT 1");
-                return "정상";
+                return "正常";
             } catch (SQLException e) {
                 return e.getClass().getSimpleName() + " (SQLState=" + e.getSQLState() + ")";
             }
         }
     }
 
-    /** 커넥션 1개를 빌렸다 반납하고, 서버 타임아웃보다 오래 놀린 뒤 다시 빌려 쓴다. */
+    /** コネクションを1つ借りて返却し、サーバーのタイムアウトより長く放置した後、再び借りて使う。 */
     private Pooled attempt(long maxLifetimeMillis) throws Exception {
         HikariConfig config = new HikariConfig();
         config.setJdbcUrl(jdbcUrl);
@@ -114,7 +114,7 @@ public class MaxLifetimeCase extends VerificationCase {
         config.setMaxLifetime(maxLifetimeMillis);
         config.setConnectionTimeout(3_000);
         config.setPoolName("maxlifetime-" + maxLifetimeMillis);
-        // 반납 시 검증을 끄고 '죽은 커넥션을 그대로 빌려주는' 상황을 만든다
+        // 返却時の検証を切り、「死んだコネクションをそのまま貸し出す」状況を作る
         config.setConnectionTestQuery(null);
         config.setInitializationFailTimeout(-1);
 
@@ -126,18 +126,18 @@ public class MaxLifetimeCase extends VerificationCase {
                 firstPid = backendPid(connection);
             }
 
-            Thread.sleep(SERVER_IDLE_TIMEOUT_MILLIS + 1_200);   // 서버가 끊을 시간을 준다
+            Thread.sleep(SERVER_IDLE_TIMEOUT_MILLIS + 1_200);   // サーバーが切断する時間を与える
 
             try (Connection reused = pool.getConnection()) {
                 long secondPid = backendPid(reused);
-                return new Pooled("정상", firstPid != secondPid);
+                return new Pooled("正常", firstPid != secondPid);
             } catch (SQLException e) {
                 return new Pooled(e.getClass().getSimpleName() + " (SQLState=" + e.getSQLState() + ")", true);
             }
         }
     }
 
-    /** 서버 쪽 프로세스 ID — 값이 바뀌면 물리 커넥션이 교체된 것이다. */
+    /** サーバー側のプロセス ID — 値が変われば物理コネクションが入れ替わったということだ。 */
     private long backendPid(Connection connection) throws SQLException {
         try (var rs = connection.createStatement().executeQuery("SELECT pg_backend_pid()")) {
             rs.next();

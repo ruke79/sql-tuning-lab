@@ -16,19 +16,19 @@ public class PropagationService {
         this.inner = inner;
     }
 
-    /** 바깥 트랜잭션은 롤백되지만 REQUIRES_NEW 로 쓴 내부 트랜잭션은 살아남는다. */
+    /** 外側トランザクションはロールバックされるが、REQUIRES_NEW で書いた内部トランザクションは生き残る。 */
     @Transactional
     public void outerFailsAfterInnerRequiresNew(String outerText, String innerText) {
         notes.save(new Note(outerText));
         inner.writeInNewTransaction(innerText);
-        throw new IllegalStateException("의도적 실패 — 바깥 트랜잭션 롤백");
+        throw new IllegalStateException("意図的な失敗 — 外側トランザクションをロールバック");
     }
 
-    /** 내부가 REQUIRED 면 같은 트랜잭션이므로 함께 롤백된다. */
+    /** 内部が REQUIRED なら同じトランザクションなので一緒にロールバックされる。 */
     @Transactional
     public void outerFailsAfterInnerRequired(String outerText, String innerText) {
         notes.save(new Note(outerText));
         inner.writeInSameTransaction(innerText);
-        throw new IllegalStateException("의도적 실패 — 바깥 트랜잭션 롤백");
+        throw new IllegalStateException("意図的な失敗 — 外側トランザクションをロールバック");
     }
 }

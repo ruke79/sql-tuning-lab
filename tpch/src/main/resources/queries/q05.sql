@@ -1,5 +1,5 @@
 -- Q5: Local Supplier Volume (6-way join)
--- 튜닝 포인트: 다중 테이블 조인 순서, Hash Join vs Nested Loop, 지역 필터 선택도
+-- チューニングポイント: 多テーブル結合の順序、Hash Join vs Nested Loop、地域フィルタの選択度
 select
     n_name,
     sum(l_extendedprice * (1 - l_discount)) as revenue

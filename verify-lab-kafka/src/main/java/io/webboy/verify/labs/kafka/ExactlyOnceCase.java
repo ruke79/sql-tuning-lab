@@ -17,14 +17,14 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Q100 — "Exactly-Once" 가 실제로 무엇을 보장하는가.
+ * Q100 — 「Exactly-Once」が実際に何を保証するのか。
  *
- * <p>두 가지를 브로커에 직접 물어 확인한다.
+ * <p>2つのことをブローカーに直接問い合わせて確認する。
  * <ul>
- *   <li>{@code enable.idempotence} 는 Kafka 3.0 부터 <b>기본 true</b> 다 — 프로듀서 재시도로 인한
- *       중복 저장은 기본 설정에서 이미 막혀 있다({@code docs/04} 의 보강 제안 항목)</li>
- *   <li>트랜잭션을 abort 하면 {@code read_committed} 컨슈머는 그 메시지를 <b>보지 못한다</b> —
- *       다만 {@code read_uncommitted}(기본값!) 컨슈머에게는 그대로 보인다</li>
+ *   <li>{@code enable.idempotence} は Kafka 3.0 から<b>デフォルト true</b> である — プロデューサーのリトライによる
+ *       重複保存はデフォルト設定ですでに防がれている({@code docs/04} の補強提案項目)</li>
+ *   <li>トランザクションを abort すると {@code read_committed} コンシューマーはそのメッセージを<b>見られない</b> —
+ *       ただし {@code read_uncommitted}(デフォルト値!) のコンシューマーにはそのまま見える</li>
  * </ul>
  */
 @Component
@@ -50,12 +50,12 @@ public class ExactlyOnceCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "Kafka 의 Exactly-Once 는 무엇을 보장합니까? 애플리케이션은 무엇을 더 해야 합니까?";
+        return "Kafka の Exactly-Once は何を保証しますか？アプリケーションは他に何をすべきですか？";
     }
 
     @Override
     public String claim() {
-        return "프로듀서 멱등성은 Kafka 3.0 부터 기본 활성이고, 트랜잭션은 abort 된 메시지를 read_committed 컨슈머에게 감춘다. 다만 컨슈머의 기본 격리 수준은 read_uncommitted 라 설정하지 않으면 취소된 메시지까지 읽는다 — Exactly-Once 는 켜야 얻어지고, 외부 시스템 부수효과까지 덮어주지는 않는다";
+        return "プロデューサーの冪等性は Kafka 3.0 からデフォルトで有効であり、トランザクションは abort されたメッセージを read_committed コンシューマーから隠す。ただしコンシューマーのデフォルト分離レベルは read_uncommitted なので、設定しなければ取り消されたメッセージまで読む — Exactly-Once は有効にして初めて得られ、外部システムへの副作用まではカバーしない";
     }
 
     @Override
@@ -67,11 +67,11 @@ public class ExactlyOnceCase extends VerificationCase {
         brokers.recreateTopic(TOPIC, 1);
 
         boolean idempotenceDefault = defaultIdempotence();
-        evidence.fact("enable.idempotence 기본값", idempotenceDefault);
-        evidence.fact("acks 기본값", defaultString(ProducerConfig.ACKS_CONFIG));
-        evidence.fact("isolation.level 기본값(컨슈머)", defaultConsumerIsolation());
+        evidence.fact("enable.idempotence のデフォルト値", idempotenceDefault);
+        evidence.fact("acks のデフォルト値", defaultString(ProducerConfig.ACKS_CONFIG));
+        evidence.fact("isolation.level のデフォルト値(コンシューマー)", defaultConsumerIsolation());
 
-        // 커밋한 트랜잭션 1건 + 취소한 트랜잭션 1건
+        // コミットしたトランザクション 1件 + 取り消したトランザクション 1件
         Map<String, Object> tx = new HashMap<>();
         tx.put(ProducerConfig.TRANSACTIONAL_ID_CONFIG, "verify-eos-tx");
         tx.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
@@ -85,8 +85,8 @@ public class ExactlyOnceCase extends VerificationCase {
             producer.beginTransaction();
             producer.send(new ProducerRecord<>(TOPIC, "k", "aborted-1"));
             producer.send(new ProducerRecord<>(TOPIC, "k", "aborted-2"));
-            // flush() 로 브로커까지 보낸 뒤에 abort 해야 '로그에는 남고 마커로 취소된' 상태가 된다.
-            // flush 없이 abort 하면 아직 버퍼에 있던 배치가 그대로 버려져 로그에 아무것도 남지 않는다.
+            // flush() でブローカーまで送ってから abort して初めて「ログには残り、マーカーで取り消された」状態になる。
+            // flush せずに abort すると、まだバッファにあったバッチがそのまま捨てられ、ログに何も残らない。
             producer.flush();
             producer.abortTransaction();
         }
@@ -94,29 +94,29 @@ public class ExactlyOnceCase extends VerificationCase {
         List<String> readCommitted = consume("read_committed");
         List<String> readUncommitted = consume("read_uncommitted");
 
-        evidence.fact("read_committed 컨슈머가 본 메시지", readCommitted.toString());
-        evidence.fact("read_uncommitted 컨슈머가 본 메시지", readUncommitted.toString());
+        evidence.fact("read_committed コンシューマーが見たメッセージ", readCommitted.toString());
+        evidence.fact("read_uncommitted コンシューマーが見たメッセージ", readUncommitted.toString());
 
-        evidence.expect("Kafka 3.0+ 의 프로듀서 멱등성은 기본 활성이다", idempotenceDefault);
-        evidence.expect("read_committed 컨슈머는 커밋된 메시지만 본다",
+        evidence.expect("Kafka 3.0+ のプロデューサー冪等性はデフォルトで有効である", idempotenceDefault);
+        evidence.expect("read_committed コンシューマーはコミットされたメッセージだけを見る",
                 readCommitted.contains("committed-1") && !readCommitted.contains("aborted-1"));
-        evidence.expect("기본값인 read_uncommitted 로는 취소된 메시지까지 보인다",
+        evidence.expect("デフォルト値の read_uncommitted では取り消されたメッセージまで見える",
                 readUncommitted.contains("aborted-1"));
 
         brokers.deleteTopic(TOPIC);
 
-        evidence.note("프로듀서 멱등성이 막는 것은 '브로커 재시도로 인한 중복 저장'뿐이다. 애플리케이션이 같은 메시지를 두 번 send 하면 그건 서로 다른 메시지이므로 그대로 두 건이 된다 — 업무 레벨 중복은 멱등 키로 막아야 한다(DB-12).");
-        evidence.note("Exactly-Once 는 Kafka 안에서 닫힌 read-process-write 에만 성립한다. 처리 중 외부 API 를 호출하거나 다른 DB 에 쓰면 그 부수효과는 트랜잭션 밖이라 여전히 중복될 수 있다.");
-        evidence.note("이 케이스를 만들면서 걸린 함정: flush() 없이 abortTransaction() 을 부르면 아직 전송되지 않은 배치가 그대로 폐기돼 로그에 아무것도 남지 않는다. '취소된 메시지가 로그에 남는다'를 관측하려면 브로커에 도달시킨 뒤 abort 해야 한다.");
-        evidence.note("컨슈머의 isolation.level 기본값이 read_uncommitted 라는 점이 실무의 함정이다. 프로듀서만 트랜잭션으로 바꾸고 컨슈머 설정을 잊으면 '취소한 메시지가 처리되는' 상태가 된다.");
-        evidence.note("트랜잭션은 공짜가 아니다 — 트랜잭션 코디네이터 왕복과 커밋 마커 때문에 처리량이 떨어진다. 정말 필요한 파이프라인에만 켠다.");
+        evidence.note("プロデューサーの冪等性が防ぐのは「ブローカーへのリトライによる重複保存」だけである。アプリケーションが同じメッセージを 2回 send すれば、それは互いに別のメッセージなのでそのまま 2件になる — 業務レベルの重複は冪等キーで防ぐ必要がある(DB-12)。");
+        evidence.note("Exactly-Once は Kafka 内で閉じた read-process-write にのみ成立する。処理中に外部 API を呼んだり別の DB に書いたりすると、その副作用はトランザクションの外なので依然として重複しうる。");
+        evidence.note("このケースを作る際にはまった罠: flush() せずに abortTransaction() を呼ぶと、まだ送信されていないバッチがそのまま破棄され、ログに何も残らない。「取り消されたメッセージがログに残る」ことを観測するには、ブローカーに到達させてから abort する必要がある。");
+        evidence.note("コンシューマーの isolation.level のデフォルト値が read_uncommitted である点が実務の罠である。プロデューサーだけをトランザクションに切り替えてコンシューマー設定を忘れると、「取り消したメッセージが処理される」状態になる。");
+        evidence.note("トランザクションはタダではない — トランザクションコーディネーターとの往復とコミットマーカーのためにスループットが落ちる。本当に必要なパイプラインでだけ有効にする。");
     }
 
     private boolean defaultIdempotence() {
         return Boolean.parseBoolean(defaultString(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG));
     }
 
-    /** 프로듀서 기본 설정값을 브로커가 아니라 클라이언트 설정 정의에서 그대로 읽는다. */
+    /** プロデューサーのデフォルト設定値を、ブローカーではなくクライアントの設定定義からそのまま読む。 */
     private String defaultString(String key) {
         Map<String, Object> minimal = new HashMap<>();
         minimal.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, brokers.bootstrapServers());

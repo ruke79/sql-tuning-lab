@@ -1,17 +1,17 @@
 # shellcheck shell=bash
-# restore-lab.sh --mysql 의 본체. 단독 실행용이 아니라 source 해서 쓴다.
+# restore-lab.sh --mysql の本体。単独実行用ではなく source して使う。
 #
-# 왜 따로 있나 — PostgreSQL 쪽과 겹치는 점검이 하나도 없기 때문이다. 롤도 DB 도 설정도
-# 잔여물도 전부 다른 이름·다른 명령이고, 같은 파일에 넣으면 분기가 줄줄이 붙는다.
+# なぜ別にあるか — PostgreSQL 側と重なる点検が一つもないからだ。ロールも DB も設定も
+# 残留物も全部別の名前・別のコマンドで、同じファイルに入れると分岐がずらずらと付く。
 #
-# 다루는 것:
-#   1) 클라이언트 / 서버        — 호스트 설치(service mysql)와 Docker(tuninglab-mysql) 둘 다
-#   2) 계정 tuner
-#   3) DB tpch / tpcds / sysbench_lab 와 데이터·인덱스
-#   4) 측정 조건                 — innodb_buffer_pool_size 등. **보고만 하고 바꾸지 않는다**(아래 주석)
-#   5) 실습 잔여물               — mt-*-mysql.sh 가 만드는 테이블·DB·뷰·함수·계정
+# 扱うもの:
+#   1) クライアント / サーバー  — ホストインストール(service mysql)と Docker(tuninglab-mysql) の両方
+#   2) アカウント tuner
+#   3) DB tpch / tpcds / sysbench_lab とデータ・インデックス
+#   4) 測定条件                 — innodb_buffer_pool_size など。**報告だけして変えない**(下のコメント)
+#   5) 実習の残留物             — mt-*-mysql.sh が作るテーブル・DB・ビュー・関数・アカウント
 #
-# 쓰는 곳: scripts/tpch/mt-tenant-isolation-mysql.sh, scripts/tpcds/mt-tenant-isolation-mysql.sh,
+# 使う場所: scripts/tpch/mt-tenant-isolation-mysql.sh, scripts/tpcds/mt-tenant-isolation-mysql.sh,
 #          scripts/sysbench/m4-m7-mysql.sh
 
 restore_mysql() {
@@ -22,29 +22,29 @@ restore_mysql() {
   local MYROOT="${MYSQL_ROOT_PASS:-root}"
   local MYCON="${MYSQL_CONTAINER:-tuninglab-mysql}"
 
-  say "MySQL 랩 점검 — $HERE"
+  say "MySQL ラボ点検 — $HERE"
   say
 
-  # ── 1) 클라이언트 ───────────────────────────────────────────────────
-  # PostgreSQL 쪽 스크립트들이 psql 없으면 docker exec 로 넘어가는 것과 같은 구조다.
-  # Docker 로 돌리는 환경에는 호스트에 클라이언트가 없는 게 보통이라, 없다고 멈추면
-  # **서버는 멀쩡한데 점검을 못 한다.** 실제로 그렇게 막혔다.
+  # ── 1) クライアント ───────────────────────────────────────────────────
+  # PostgreSQL 側のスクリプトが psql がなければ docker exec に切り替えるのと同じ構造だ。
+  # Docker で回す環境ではホストにクライアントがないのが普通なので、ないからと止まると
+  # **サーバーは無事なのに点検ができない。** 実際にそうして詰まった。
   local VIA
   if have mysql; then
-    VIA=host; ok "mysql 클라이언트 있음 (호스트)"
+    VIA=host; ok "mysql クライアントあり (ホスト)"
   elif have docker && docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx "$MYCON"; then
-    VIA=docker; ok "호스트에 클라이언트가 없다 — 컨테이너($MYCON) 안의 것을 쓴다"
+    VIA=docker; ok "ホストにクライアントがない — コンテナ($MYCON) 内のものを使う"
   else
-    warn "mysql 클라이언트도 $MYCON 컨테이너도 없다"
-    say  "       sudo apt install mysql-client        # 호스트에 설치하거나"
-    say  "       docker compose -f docker/docker-compose.yml up -d mysql   # 컨테이너를 올린다"
+    warn "mysql クライアントも $MYCON コンテナもない"
+    say  "       sudo apt install mysql-client        # ホストにインストールするか"
+    say  "       docker compose -f docker/docker-compose.yml up -d mysql   # コンテナを起動する"
     return 1
   fi
 
-  # -N -B 로 헤더·격자를 빼서 값만 받는다. 경고 한 줄("Using a password on the command line")은
-  # 항상 붙으므로 걸러낸다 — 안 걸러내면 숫자 비교가 전부 어긋난다.
-  # docker 경로는 -i(표준입력 유지)만 주고 -t 는 주지 않는다 — TTY 를 붙이면 출력에 CR 이
-  # 섞여 숫자 비교가 조용히 어긋난다.
+  # -N -B でヘッダー・罫線を除いて値だけを受け取る。警告一行("Using a password on the command line")は
+  # 常に付くので取り除く — 取り除かないと数値比較が全部ずれる。
+  # docker 経路は -i(標準入力を維持)だけを与え -t は与えない — TTY を付けると出力に CR が
+  # 混じって数値比較が黙ってずれる。
   m() {
     if [ "$VIA" = host ]; then mysql -h "$MYHOST" -P "$MYPORT" -u "$MYUSER" -p"$MYPASS" -N -B -e "$1" 2>/dev/null
     else docker exec -i "$MYCON" mysql -u "$MYUSER" -p"$MYPASS" -N -B -e "$1" 2>/dev/null; fi
@@ -53,11 +53,11 @@ restore_mysql() {
     if [ "$VIA" = host ]; then mysql -h "$MYHOST" -P "$MYPORT" -u root -p"$MYROOT" -N -B -e "$1" 2>/dev/null
     else docker exec -i "$MYCON" mysql -u root -p"$MYROOT" -N -B -e "$1" 2>/dev/null; fi
   }
-  # mysqladmin 도 호스트에 없을 수 있으므로 핑을 쿼리로 대신한다.
+  # mysqladmin もホストにないことがあるので、ping をクエリで代用する。
   m_up() { [ "$(m "SELECT 1")" = "1" ]; }
 
-  # root 비밀번호는 **컨테이너가 만들어질 때 박힌 값**이라 지금의 compose 파일과 다를 수 있다.
-  # 사용자가 안 줬으면 컨테이너 환경에서 읽어 온다 — 추측하는 것보다 낫다.
+  # root パスワードは**コンテナ作成時に埋め込まれた値**なので、今の compose ファイルと違うことがある。
+  # ユーザーが与えていなければコンテナの環境変数から読む — 推測するよりましだ。
   if [ "$VIA" = docker ] && [ -z "${MYSQL_ROOT_PASS:-}" ]; then
     local ENVROOT
     ENVROOT=$(docker inspect "$MYCON" --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null \
@@ -65,45 +65,45 @@ restore_mysql() {
     [ -n "$ENVROOT" ] && MYROOT="$ENVROOT"
   fi
 
-  # ── 2) 서버 ─────────────────────────────────────────────────────────
+  # ── 2) サーバー ─────────────────────────────────────────────────────────
   if m_up; then
-    ok "MySQL 서버 online ($(m "SELECT VERSION()"))"
+    ok "MySQL サーバー online ($(m "SELECT VERSION()"))"
   elif [ "$MODE" = "--check" ]; then
-    warn "MySQL 서버 down 또는 접속 불가"
+    warn "MySQL サーバー down または接続不可"
     return 1
   else
-    act "MySQL 을 기동한다"
+    act "MySQL を起動する"
     if dk_exists "$MYCON"; then
       say "     (Docker — $MYCON)"
       docker start "$MYCON" 2>&1 | sed 's/^/     /'
     elif have docker && [ -f docker/docker-compose.yml ] && ! have mysqld; then
-      say "     (컨테이너가 아직 없다 — docker compose up -d mysql)"
+      say "     (コンテナがまだない — docker compose up -d mysql)"
       ( cd docker && docker compose up -d mysql ) 2>&1 | tail -3 | sed 's/^/     /'
     elif have mysqld || [ -x /etc/init.d/mysql ]; then
-      say "     (호스트 설치 — service mysql start)"
+      say "     (ホストインストール — service mysql start)"
       service mysql start 2>&1 | tail -2 | sed 's/^/     /'
     else
-      warn "MySQL 을 기동할 방법이 없다 — mysqld 도 tuninglab-mysql 컨테이너도 안 보인다"
+      warn "MySQL を起動する方法がない — mysqld も tuninglab-mysql コンテナも見当たらない"
       return 1
     fi
-    # 기동 직후에는 소켓이 열려도 초기화가 안 끝나 있다. 최대 30초 기다린다.
+    # 起動直後はソケットが開いても初期化が終わっていない。最大 30秒待つ。
     local i=0
     while [ "$i" -lt 30 ] && ! m_up; do sleep 1; i=$((i+1)); done
-    m_up && { ok "MySQL 기동됨 ($(m "SELECT VERSION()"))"; CHANGED=1; } \
-          || { warn "기동했는데 접속이 안 된다 — 호스트면 /var/log/mysql/error.log,"
-               warn "           Docker 면 docker logs tuninglab-mysql"; return 1; }
+    m_up && { ok "MySQL 起動済み ($(m "SELECT VERSION()"))"; CHANGED=1; } \
+          || { warn "起動したのに接続できない — ホストなら /var/log/mysql/error.log、"
+               warn "           Docker なら docker logs tuninglab-mysql"; return 1; }
   fi
 
-  # ── 3) 계정 ─────────────────────────────────────────────────────────
-  # 여기까지 왔다는 건 tuner 로 이미 붙었다는 뜻이다(m_up 이 tuner 로 핑한다).
-  # 권한은 따로 본다 — mt-*-mysql.sh 가 DB 25개와 계정 하나를 만들고 지운다.
+  # ── 3) アカウント ─────────────────────────────────────────────────────────
+  # ここまで来たということは tuner ですでに接続できたということだ(m_up が tuner で ping する)。
+  # 権限は別に見る — mt-*-mysql.sh が DB 25個とアカウント一つを作って消す。
   #
-  # **SHOW GRANTS 를 문자열로 파싱하지 않는다.** 한 번 그렇게 했다가 틀렸다:
-  # `GRANT ALL PRIVILEGES ON \`tpch\`.* TO ...` 에는 "CREATE" 라는 글자가 아예 없어서
-  # 'CREATE 권한 없음'으로 잡혔는데, 실제로는 그 권한으로 CREATE DATABASE tpch 가 된다
-  # (DB 단위 CREATE 는 그 이름의 DB 를 만들 수 있다). 반대로 ALL 인데 못 하는 것도 있다.
-  # 그래서 **실제로 해 본다** — 스크립트가 할 일을 그대로 시험하는 것이 유일하게 정확하다.
-  can_do() {  # 실험 객체를 만들었다 바로 지운다. 성공하면 0.
+  # **SHOW GRANTS を文字列としてパースしない。** 一度そうして間違えた:
+  # `GRANT ALL PRIVILEGES ON \`tpch\`.* TO ...` には "CREATE" という文字がそもそもないので
+  # 「CREATE 権限なし」と判定されたが、実際にはその権限で CREATE DATABASE tpch ができる
+  # (DB 単位の CREATE はその名前の DB を作れる)。逆に ALL なのにできないこともある。
+  # だから**実際にやってみる** — スクリプトがやることをそのまま試すのが唯一正確だ。
+  can_do() {  # 実験オブジェクトを作ってすぐ消す。成功すれば 0。
     local probe="mt_probe_$$"
     m "CREATE DATABASE $probe" >/dev/null 2>&1 || return 1
     m "DROP DATABASE $probe"   >/dev/null 2>&1
@@ -112,46 +112,46 @@ restore_mysql() {
     return 0
   }
   if can_do; then
-    ok "계정 $MYUSER — DB·계정을 만들 권한 있음 (실제로 만들었다 지워서 확인)"
+    ok "アカウント $MYUSER — DB・アカウントを作る権限あり (実際に作って消して確認)"
   elif [ "$MODE" = "--check" ]; then
-    warn "계정 $MYUSER 가 **새 DB 나 계정을 못 만든다** — mt-*-mysql.sh 가 준비 단계에서 죽는다"
-    say  "       (mt_n0..24 / mt_s1..N 과 계정 mt_app 을 만들었다 지우는 실습이다)"
+    warn "アカウント $MYUSER が**新しい DB やアカウントを作れない** — mt-*-mysql.sh が準備段階で落ちる"
+    say  "       (mt_n0..24 / mt_s1..N とアカウント mt_app を作って消す実習だ)"
     say  "       GRANT ALL ON *.* TO '$MYUSER'@'%' WITH GRANT OPTION;"
   else
-    # compose 의 init(docker/mysql/init/01-create-databases.sql)은 **tpch.\*·tpcds.\*·
-    # sysbench_lab.\* 에만** ALL 을 준다. 그런데 mt-*-mysql.sh 는 mt_n0..24 라는 **새 DB** 25개와
-    # 계정 mt_app 을 만든다 — 그 권한은 init 에 없다. 그래서 스크립트가 준비 단계에서 죽는다.
-    # 실습용 로컬 컨테이너이므로 root 로 넓혀 준다. 무엇을 실행했는지 그대로 찍는다.
-    warn "계정 $MYUSER 가 **새 DB 나 계정을 못 만든다** — mt-*-mysql.sh 가 준비 단계에서 죽는다"
-    act "root 로 권한을 넓힌다"
+    # compose の init(docker/mysql/init/01-create-databases.sql)は **tpch.\*・tpcds.\*・
+    # sysbench_lab.\* にだけ** ALL を与える。ところが mt-*-mysql.sh は mt_n0..24 という**新しい DB** 25個と
+    # アカウント mt_app を作る — その権限は init にない。だからスクリプトが準備段階で落ちる。
+    # 実習用のローカルコンテナなので root で広げる。何を実行したかをそのまま出力する。
+    warn "アカウント $MYUSER が**新しい DB やアカウントを作れない** — mt-*-mysql.sh が準備段階で落ちる"
+    act "root で権限を広げる"
     for h in '%' 'localhost'; do
       mr "GRANT ALL ON *.* TO '$MYUSER'@'$h' WITH GRANT OPTION" >/dev/null 2>&1
-      # SET GLOBAL(§M-7 의 redo·내구성 조절)은 ALL 에 안 들어간다 — 동적 권한은 따로 준다.
+      # SET GLOBAL(§M-7 の redo・耐久性の調整)は ALL に含まれない — 動的権限は別に与える。
       mr "GRANT SYSTEM_VARIABLES_ADMIN ON *.* TO '$MYUSER'@'$h'" >/dev/null 2>&1
     done
     mr "FLUSH PRIVILEGES" >/dev/null 2>&1
     say  "       GRANT ALL ON *.* TO '$MYUSER'@'%' WITH GRANT OPTION;"
     say  "       GRANT SYSTEM_VARIABLES_ADMIN ON *.* TO '$MYUSER'@'%';"
     if can_do; then
-      ok "넓혔다 (다시 만들었다 지워서 확인)"; CHANGED=1
+      ok "広げた (再度作って消して確認)"; CHANGED=1
     else
-      warn "권한이 그대로다 — root 로 못 붙었다."
+      warn "権限がそのまま — root で接続できなかった。"
       if [ "$VIA" = docker ]; then
-        say "     이 컨테이너가 **만들어질 때** 박힌 root 비밀번호는 지금의 compose 파일과"
-        say "     다를 수 있다. 컨테이너 환경에서 직접 읽어 본다:"
+        say "     このコンテナが**作られたときに**埋め込まれた root パスワードは今の compose ファイルと"
+        say "     違うことがある。コンテナの環境変数から直接読んでみる:"
         say "       docker inspect $MYCON --format '{{range .Config.Env}}{{println .}}{{end}}' | grep MYSQL_ROOT"
       fi
-      say "     찾았으면: MYSQL_ROOT_PASS=<비번> ./scripts/restore-lab.sh --mysql"
-      say "     **적재는 계속 진행한다** — tpch/tpcds 채우기에는 이 권한이 필요 없다."
-      say "     막히는 것은 mt-*-mysql.sh 뿐이다(새 DB 25개 + 계정 mt_app)."
+      say "     見つかったら: MYSQL_ROOT_PASS=<パスワード> ./scripts/restore-lab.sh --mysql"
+      say "     **ロードは続行する** — tpch/tpcds を埋めるのにこの権限は要らない。"
+      say "     詰まるのは mt-*-mysql.sh だけだ(新しい DB 25個 + アカウント mt_app)。"
     fi
   fi
 
-  # ── 4) 데이터 ───────────────────────────────────────────────────────
-  # MySQL 에는 pg_indexes 가 없다. information_schema.statistics 는 **컬럼당 한 행**이므로
-  # DISTINCT index_name 으로 세야 한다 — 안 그러면 복합 인덱스가 여러 개로 잡힌다.
+  # ── 4) データ ───────────────────────────────────────────────────────
+  # MySQL には pg_indexes がない。information_schema.statistics は**カラムごとに一行**なので
+  # DISTINCT index_name で数える必要がある — そうしないと複合インデックスが複数として数えられる。
   local mgen_ran=0
-  mgen() {  # $1 = 모듈, $2.. = args
+  mgen() {  # $1 = モジュール, $2.. = args
     local mod="$1"; shift
     for a in "$@"; do
       printf "     ./gradlew :%s:bootRun --args=\"%s\"\n" "$mod" "$a"
@@ -163,24 +163,24 @@ restore_mysql() {
   nidx() { m "SELECT count(DISTINCT index_name) FROM information_schema.statistics
                WHERE table_schema='$1' AND table_name='$2'"; }
 
-  chk_data() {  # $1 = DB, $2 = 테이블, $3 = 모듈, $4 = generate 인자(없으면 빈 문자열)
+  chk_data() {  # $1 = DB, $2 = テーブル, $3 = モジュール, $4 = generate 引数(なければ空文字列)
     local db="$1" tbl="$2" mod="$3" genarg="$4" n idx
     if [ "$(m "SELECT count(*) FROM information_schema.schemata WHERE schema_name='$db'")" != "1" ]; then
       if [ "$MODE" = "--check" ]; then
-        # 여기서 멈춰서 gradlew 를 먼저 돌리면 이렇게 죽는다 — 원인이 안 보이는 에러라 적어 둔다:
+        # ここで止めずに gradlew を先に回すとこう落ちる — 原因が見えないエラーなので書いておく:
         #   HikariPool$PoolInitializationException: Failed to initialize pool: Unknown database 'tpch'
-        # JDBC URL 이 .../tpch 라서 **DB 가 먼저 있어야** schema 가 돈다.
-        warn "DB $db 없음 — 이 상태로 gradlew 를 돌리면 Unknown database '$db' 로 죽는다"
+        # JDBC URL が .../tpch なので**DB が先にないと** schema が回らない。
+        warn "DB $db なし — この状態で gradlew を回すと Unknown database '$db' で落ちる"
         return
       fi
-      # compose 의 init 은 **볼륨이 비어 있는 첫 기동에만** 돈다. 볼륨을 먼저 만들어 둔
-      # 환경에서는 tpch/tpcds/sysbench_lab 이 영영 안 생긴다 — 실제로 그 상태였다.
-      act "DB $db 를 만든다"
+      # compose の init は**ボリュームが空の初回起動時にだけ**動く。ボリュームを先に作っておいた
+      # 環境では tpch/tpcds/sysbench_lab が永遠にできない — 実際その状態だった。
+      act "DB $db を作る"
       m "CREATE DATABASE $db CHARACTER SET utf8mb4" >/dev/null 2>&1 \
         || mr "CREATE DATABASE $db CHARACTER SET utf8mb4" >/dev/null 2>&1
       if [ "$(m "SELECT count(*) FROM information_schema.schemata WHERE schema_name='$db'")" != "1" ]; then
-        warn "DB $db 를 못 만들었다 — $MYUSER 에게 CREATE 권한이 없고 root 접속도 안 된다"
-        say  "       MYSQL_ROOT_PASS=<비번> ./scripts/restore-lab.sh --mysql"
+        warn "DB $db を作れなかった — $MYUSER に CREATE 権限がなく root 接続もできない"
+        say  "       MYSQL_ROOT_PASS=<パスワード> ./scripts/restore-lab.sh --mysql"
         return
       fi
       CHANGED=1
@@ -189,23 +189,23 @@ restore_mysql() {
     if [ -n "$n" ] && [ "$n" -gt 0 ]; then
       idx=$(nidx "$db" "$tbl")
       if [ "${idx:-0}" -ge 2 ]; then
-        ok "$db.$tbl $n 행 (인덱스 ${idx}개)"
+        ok "$db.$tbl $n 行 (インデックス ${idx}個)"
       else
-        # PostgreSQL 쪽 정정 8번과 같은 함정이다 — 행은 있는데 인덱스가 없으면
-        # 에러 없이 측정값만 배수로 어긋난다. InnoDB 는 PK 가 곧 물리 배치라 더 크게 어긋난다.
-        warn "$db.$tbl 이 $n 행인데 인덱스가 ${idx:-0}개다 — index 를 안 돌렸다"
+        # PostgreSQL 側の訂正 8番と同じ落とし穴だ — 行はあるのにインデックスがないと
+        # エラーなしで測定値だけが倍単位でずれる。InnoDB は PK がそのまま物理配置なのでもっと大きくずれる。
+        warn "$db.$tbl が $n 行なのにインデックスが ${idx:-0}個だ — index を回していない"
         if [ "$MODE" = "--check" ]; then
           say "       ./gradlew :$mod:bootRun --args=\"index --db=mysql\""
         else
-          act "index 실행"; mgen "$mod" "index --db=mysql"
-          ok "$db.$tbl 인덱스 $(nidx "$db" "$tbl")개"; CHANGED=1
+          act "index 実行"; mgen "$mod" "index --db=mysql"
+          ok "$db.$tbl インデックス $(nidx "$db" "$tbl")個"; CHANGED=1
         fi
       fi
     else
-      if [ "$MODE" = "--check" ]; then warn "$db 가 비어 있다"; return; fi
-      act "$db 적재 (MySQL)"
-      # 데이터 파일은 PostgreSQL 쪽과 공유한다. 이미 있으면 generate 를 건너뛴다
-      # (SF=10 이면 생성에만 수 분 걸린다).
+      if [ "$MODE" = "--check" ]; then warn "$db が空だ"; return; fi
+      act "$db ロード (MySQL)"
+      # データファイルは PostgreSQL 側と共有する。すでにあれば generate を飛ばす
+      # (SF=10 なら生成だけで数分かかる)。
       if [ -n "$genarg" ] && [ ! -d "$HERE/$mod/data/$mod" ]; then
         mgen "$mod" "$genarg"
       fi
@@ -213,33 +213,33 @@ restore_mysql() {
         tpch)  mgen tpch  "schema --db=mysql" "load --db=mysql --dir=./data/tpch" "index --db=mysql" ;;
         tpcds) mgen tpcds "schema --db=mysql" "load --db=mysql"                   "index --db=mysql" ;;
       esac
-      # 행수만 찍으면 안 된다 — 이 절이 존재하는 이유가 '인덱스가 빠진 채 적재된 상태'다.
-      ok "$db.$tbl $(m "SELECT count(*) FROM $db.$tbl") 행 (인덱스 $(nidx "$db" "$tbl")개)"; CHANGED=1
+      # 行数だけを出してはいけない — この節が存在する理由が「インデックスが抜けたままロードされた状態」だ。
+      ok "$db.$tbl $(m "SELECT count(*) FROM $db.$tbl") 行 (インデックス $(nidx "$db" "$tbl")個)"; CHANGED=1
     fi
   }
   chk_data tpch  lineitem    tpch  "generate --sf=$SF --dir=./data/tpch"
   chk_data tpcds store_sales tpcds "generate --sales=$SALES"
 
-  # sysbench_lab 은 gradle 이 아니라 sysbench 바이너리가 채운다 — 명령이 다르다.
+  # sysbench_lab は gradle ではなく sysbench バイナリが埋める — コマンドが違う。
   #
-  # **DB 가 없는 것과 비어 있는 것을 갈라야 한다.** 예전에는 information_schema.tables 만
-  # 세고 0 이면 "비어 있다, sysbench prepare 를 돌려라"고 안내했는데, DB 자체가 없으면
-  # 그 안내가 막다른 길이다 — **sysbench 는 DB 를 만들어 주지 않는다**(실측: error 1049
-  # Unknown database). 그러면 `restore-lab 이 시킨 명령이 Unknown database 로 죽는` 상태가
-  # 된다. tpch/tpcds 는 chk_data 가 DB 를 만들어 주는데 여기만 빠져 있었다.
+  # **DB がないのと空なのを分ける必要がある。** 以前は information_schema.tables だけを
+  # 数えて 0 なら「空だ、sysbench prepare を回せ」と案内していたが、DB 自体がないと
+  # その案内は行き止まりだ — **sysbench は DB を作ってくれない**(実測: error 1049
+  # Unknown database)。すると「restore-lab が指示したコマンドが Unknown database で落ちる」状態に
+  # なる。tpch/tpcds は chk_data が DB を作るのに、ここだけ抜けていた。
   local SBDB; SBDB=$(m "SELECT count(*) FROM information_schema.schemata WHERE schema_name='sysbench_lab'")
   if [ "${SBDB:-0}" != "1" ]; then
     if [ "$MODE" = "--check" ]; then
-      warn "DB sysbench_lab 이 없다 — 이 상태로는 sysbench prepare 도 Unknown database 로 죽는다"
-      say  "       ./scripts/restore-lab.sh --mysql   # DB 부터 만든다"
+      warn "DB sysbench_lab がない — この状態では sysbench prepare も Unknown database で落ちる"
+      say  "       ./scripts/restore-lab.sh --mysql   # まず DB を作る"
     else
-      act "DB sysbench_lab 을 만든다"
+      act "DB sysbench_lab を作る"
       m  "CREATE DATABASE sysbench_lab CHARACTER SET utf8mb4" >/dev/null 2>&1 \
         || mr "CREATE DATABASE sysbench_lab CHARACTER SET utf8mb4" >/dev/null 2>&1
       SBDB=$(m "SELECT count(*) FROM information_schema.schemata WHERE schema_name='sysbench_lab'")
       if [ "${SBDB:-0}" != "1" ]; then
-        warn "DB sysbench_lab 을 못 만들었다 — $MYUSER 에게 CREATE 권한이 없고 root 접속도 안 된다"
-        say  "       MYSQL_ROOT_PASS=<비번> ./scripts/restore-lab.sh --mysql"
+        warn "DB sysbench_lab を作れなかった — $MYUSER に CREATE 権限がなく root 接続もできない"
+        say  "       MYSQL_ROOT_PASS=<パスワード> ./scripts/restore-lab.sh --mysql"
       else
         CHANGED=1
       fi
@@ -247,40 +247,40 @@ restore_mysql() {
   fi
   local SB; SB=$(m "SELECT count(*) FROM information_schema.tables WHERE table_schema='sysbench_lab'")
   if [ "${SB:-0}" -gt 0 ]; then
-    ok "sysbench_lab 테이블 ${SB}개 (M-4~M-7 용)"
+    ok "sysbench_lab テーブル ${SB}個 (M-4~M-7 用)"
   elif [ "${SBDB:-0}" = "1" ]; then
-    warn "sysbench_lab 이 비어 있다 — scripts/sysbench/m4-m7-mysql.sh 가 못 돈다"
+    warn "sysbench_lab が空だ — scripts/sysbench/m4-m7-mysql.sh が回せない"
     say  "       sysbench oltp_read_write --mysql-host=$MYHOST --mysql-user=tuner --mysql-password=tuner \\"
     say  "         --mysql-db=sysbench_lab --tables=4 --table-size=1000000 prepare"
   fi
 
-  # ── 5) 측정 조건 ────────────────────────────────────────────────────
-  # PostgreSQL 쪽은 ALTER SYSTEM 으로 되돌리지만 여기서는 **보고만 한다.**
-  # 설정 출처가 환경마다 다르기 때문이다 — Docker 면 docker/mysql/my.cnf(재기동 필요),
-  # 호스트 설치면 /etc/mysql/...  SET GLOBAL 로 덮으면 파일과 실제 값이 어긋난 채로 남아
-  # 다음 사람이 my.cnf 를 읽고 틀린 조건을 가정하게 된다. 그게 더 나쁘다.
+  # ── 5) 測定条件 ────────────────────────────────────────────────────
+  # PostgreSQL 側は ALTER SYSTEM で戻すが、ここでは**報告だけする。**
+  # 設定の出所が環境ごとに違うからだ — Docker なら docker/mysql/my.cnf(再起動が必要)、
+  # ホストインストールなら /etc/mysql/...  SET GLOBAL で上書きするとファイルと実際の値がずれたまま残り、
+  # 次の人が my.cnf を読んで間違った条件を前提にしてしまう。そのほうが悪い。
   local BP RL FL TI
   BP=$(m "SELECT round(@@innodb_buffer_pool_size/1024/1024)")
   RL=$(m "SELECT round(@@innodb_redo_log_capacity/1024/1024)")
   FL=$(m "SELECT @@innodb_flush_log_at_trx_commit")
   TI=$(m "SELECT @@transaction_isolation")
   say
-  say "  측정 조건 (docker/mysql/my.cnf 의 값이 기준):"
+  say "  測定条件 (docker/mysql/my.cnf の値が基準):"
   [ "${BP:-0}" = "1024" ] && ok "innodb_buffer_pool_size = ${BP}M" \
-                          || warn "innodb_buffer_pool_size = ${BP}M (기준 1024M) — hit rate 실습값이 어긋난다"
+                          || warn "innodb_buffer_pool_size = ${BP}M (基準 1024M) — hit rate の実習値がずれる"
   [ "${RL:-0}" = "1024" ] && ok "innodb_redo_log_capacity = ${RL}M" \
-                          || warn "innodb_redo_log_capacity = ${RL}M (기준 1024M) — M-7 이 압력을 못 만들거나 과하게 만든다"
+                          || warn "innodb_redo_log_capacity = ${RL}M (基準 1024M) — M-7 が圧力を作れないか、作りすぎる"
   [ "${FL:-}" = "1" ]     && ok "innodb_flush_log_at_trx_commit = 1" \
-                          || warn "innodb_flush_log_at_trx_commit = $FL (기준 1) — 커밋 내구성이 다르면 TPS 가 통째로 다르다"
+                          || warn "innodb_flush_log_at_trx_commit = $FL (基準 1) — コミット耐久性が違うと TPS が丸ごと違う"
   [ "${TI:-}" = "REPEATABLE-READ" ] && ok "transaction_isolation = $TI" \
-                          || warn "transaction_isolation = $TI (기준 REPEATABLE-READ) — 갭락 실습이 달라진다"
-  say "  ※ m4-m7-mysql.sh 는 redo·내구성을 실습 중에 바꿨다가 **끝에서 원래 값으로 되돌린다.**"
-  say "     중간에 끊겼으면 위 값이 그 흔적이다. 되돌리려면:"
+                          || warn "transaction_isolation = $TI (基準 REPEATABLE-READ) — ギャップロックの実習が変わる"
+  say "  ※ m4-m7-mysql.sh は redo・耐久性を実習中に変え、**最後に元の値に戻す。**"
+  say "     途中で切れていれば上の値がその痕跡だ。戻すには:"
   say "       mysql -u tuner -ptuner -e \"SET GLOBAL innodb_redo_log_capacity=1073741824;\""
 
-  # ── 6) 실습 잔여물 ──────────────────────────────────────────────────
-  # mt-*-mysql.sh 는 스스로 지우지만 중간에 끊기면 남는다. 남은 li_ac/ss_ac 는
-  # 다음 실행의 ① 측정을 조용히 바꾸고, 남은 mt_n* DB 25개는 SHOW DATABASES 를 덮는다.
+  # ── 6) 実習の残留物 ──────────────────────────────────────────────────
+  # mt-*-mysql.sh は自分で消すが、途中で切れると残る。残った li_ac/ss_ac は
+  # 次の実行の ① 測定を黙って変え、残った mt_n* DB 25個は SHOW DATABASES を埋め尽くす。
   local L_TBL L_DB L_USR
   L_TBL=$(m "SELECT count(*) FROM information_schema.tables
               WHERE (table_schema='tpch'  AND table_name IN ('li_a','li_ac','li_part','li_bad','v_li'))
@@ -290,16 +290,16 @@ restore_mysql() {
   L_USR=$(m "SELECT count(*) FROM mysql.user WHERE user='mt_app'")
   say
   if [ "${L_TBL:-0}" = "0" ] && [ "${L_DB:-0}" = "0" ] && [ "${L_USR:-0}" = "0" ]; then
-    ok "실습 잔여물 없음"
+    ok "実習の残留物なし"
   else
-    warn "실습 잔여물 — 테이블/뷰 ${L_TBL:-0} / DB ${L_DB:-0}개 / 계정 mt_app ${L_USR:-0}"
-    say  "     남으면 다음 측정이 **에러 없이** 달라진다. 지우려면:"
+    warn "実習の残留物 — テーブル/ビュー ${L_TBL:-0} / DB ${L_DB:-0}個 / アカウント mt_app ${L_USR:-0}"
+    say  "     残ると次の測定が**エラーなしで**変わる。消すには:"
     say  "       mysql -u tuner -ptuner -e \"DROP TABLE IF EXISTS tpch.li_a, tpch.li_ac, tpch.li_part, tpch.li_bad;\" \\"
     say  "         -e \"DROP VIEW IF EXISTS tpch.v_li; DROP FUNCTION IF EXISTS tpch.app_tenant;\" \\"
     say  "         -e \"DROP TABLE IF EXISTS tpcds.ss_a, tpcds.ss_ac, tpcds.ss_part, tpcds.ss_bad;\" \\"
     say  "         -e \"DROP VIEW IF EXISTS tpcds.v_ss; DROP FUNCTION IF EXISTS tpcds.app_store;\" \\"
     say  "         -e \"DROP USER IF EXISTS 'mt_app'@'%';\""
-    say  "       # mt_n0..24 / mt_s1..N 은 수가 많다 — 한 줄로:"
+    say  "       # mt_n0..24 / mt_s1..N は数が多い — 一行で:"
     say  "       mysql -N -B -u tuner -ptuner -e \"SELECT concat('DROP DATABASE \\\`',schema_name,'\\\`;')"
     say  "         FROM information_schema.schemata WHERE schema_name LIKE 'mt\\_n%' OR schema_name LIKE 'mt\\_s%'\" \\"
     say  "         | mysql -u tuner -ptuner"
@@ -307,13 +307,13 @@ restore_mysql() {
 
   say
   if [ "$MODE" = "--check" ]; then
-    say "점검만 했다. 복구하려면 --check 없이 다시 실행한다."
+    say "点検だけした。復旧するには --check なしで再実行する。"
   elif [ "$CHANGED" = "1" ]; then
-    say "복구 완료. 바로 실습을 이어갈 수 있다:"
+    say "復旧完了。すぐに実習を続けられる:"
     say "  ./scripts/tpch/mt-tenant-isolation-mysql.sh"
     say "  ./scripts/tpcds/mt-tenant-isolation-mysql.sh"
   else
-    say "고칠 것이 없었다."
+    say "直すものはなかった。"
   fi
   return 0
 }

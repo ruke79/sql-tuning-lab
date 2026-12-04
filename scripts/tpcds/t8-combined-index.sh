@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
-# §T-8 실습 (TPC-DS 판) — 조인키 + 필터 결합 인덱스가 팩트 probe 를 얼마나 줄이는가.
+# §T-8 実習 (TPC-DS 版) — 結合キー + フィルタの複合インデックスがファクトの probe をどれだけ減らすか。
 #
-# Dan Tow 9장(Merged Join and Filter Index): 외래키와 필터 컬럼을 한 인덱스에 합치면
-# 힙에 가기 **전에** 인덱스 수준에서 행을 버릴 수 있다.
+# Dan Tow 9章(Merged Join and Filter Index): 外部キーとフィルタカラムを一つのインデックスにまとめると、
+# ヒープに行く**前に**インデックスのレベルで行を捨てられる。
 #
-# tpch 판과의 차이 — 여기가 스타 스키마 고유의 지점이다:
-#   · tpch 에서는 조인키(l_orderkey)와 필터(l_shipdate)가 **다른 성격**이었다.
-#   · tpcds 에서 팩트를 찌르는 조인키는 ss_item_sk 이고, 필터도 대리키(ss_sold_date_sk)다.
-#     즉 **두 개의 대리키를 합치는** 형태가 된다.
-#   · 게다가 store_sales 의 PK 가 이미 (ss_item_sk, ss_ticket_number) 라서
-#     선행 컬럼이 같은 인덱스가 **이미 존재한다.** tpch 에서는 "좁은 인덱스를 지워라"가
-#     결론이었지만 여기서는 그 좁은 인덱스가 PK 라 지울 수 없다 — 그래서 결과가 다르다.
+# tpch 版との違い — ここがスタースキーマ固有のポイントである:
+#   · tpch では結合キー(l_orderkey)とフィルタ(l_shipdate)が**異なる性質**だった。
+#   · tpcds でファクトを突く結合キーは ss_item_sk で、フィルタも代理キー(ss_sold_date_sk)である。
+#     つまり**二つの代理キーをまとめる**形になる。
+#   · さらに store_sales の PK が既に (ss_item_sk, ss_ticket_number) なので、
+#     先頭カラムが同じインデックスが**既に存在する。** tpch では「狭いインデックスを消せ」が
+#     結論だったが、ここではその狭いインデックスが PK なので消せない — だから結果が異なる。
 #
-# §T-6 에서 최강 필터(i_manager_id=8)일 때 옵티마이저가 item 에서 출발해 NL 로
-# store_sales 를 찌른다는 것을 확인했다. 이 스크립트는 **그 probe 노드 하나**를 공략한다.
+# §T-6 で最強フィルタ(i_manager_id=8)のとき、オプティマイザが item から出発して NL で
+# store_sales を突くことを確認した。このスクリプトは**その probe ノード一つ**を攻略する。
 #
-# 사용법:
-#   ./t8-combined-index.sh          # 기본 6라운드
+# 使い方:
+#   ./t8-combined-index.sh          # 既定 6ラウンド
 #   ./t8-combined-index.sh 10
 #
-# 선행 조건: tpcds schema → load → index (§0-4)
+# 前提条件: tpcds schema → load → index (§0-4)
 set -uo pipefail
 
 ROUNDS="${1:-6}"
@@ -27,18 +27,18 @@ PGHOST_="${PGHOST:-localhost}"
 PGPORT_="${PGPORT:-5432}"
 CONTAINER="${CONTAINER:-tuninglab-postgres}"
 
-# work_mem — 큰 해시·정렬이 디스크로 넘치지 않게 **이 스크립트가 여는 세션에만** 건다.
-# PGOPTIONS 는 libpq 환경변수라 psql 과 pgbench 모두에 전달된다.
-# 서버 기본값은 건드리지 않는다 — 다른 실습의 측정 조건을 바꾸지 않기 위해서다.
+# work_mem — 大きなハッシュ・ソートがディスクに溢れないよう、**このスクリプトが開くセッションにだけ**設定する。
+# PGOPTIONS は libpq の環境変数なので psql と pgbench の両方に渡る。
+# サーバーの既定値には触れない — 他の実習の測定条件を変えないためである。
 #
-# work_mem 은 **미리 잡아 두는 양이 아니라 상한**이다. 넘칠 일이 없으면 올려도
-# 아무 일도 안 일어나고(200만 행 tpcds·SF=0.5 tpch 에서 64MB 와 4GB 가 동일),
-# **넘기는 순간부터 지배적이 된다** — 해시가 디스크로 흘러 비용이 계단처럼 뛴다.
-# 그 경계는 생각보다 낮다: t7 의 UNION 은 팩트 200만 행당 약 28.7MB 를 쓰므로
-# 기본값 64MB 를 넘기는 지점이 약 457만 행이다(억 단위가 아니다).
-# 넘치는지는 EXPLAIN 의 'Batches: N(N>1)' / 'Disk Usage' 로 판별한다.
+# work_mem は**事前に確保する量ではなく上限**である。溢れることがなければ上げても
+# 何も起きず(200万行の tpcds・SF=0.5 の tpch で 64MB と 4GB が同一)、
+# **超えた瞬間から支配的になる** — ハッシュがディスクに流れ、コストが階段状に跳ね上がる。
+# その境界は思ったより低い: t7 の UNION はファクト 200万行あたり約 28.7MB を使うので、
+# 既定値 64MB を超える地点は約 457万行である(億単位ではない)。
+# 溢れているかは EXPLAIN の 'Batches: N(N>1)' / 'Disk Usage' で判別する。
 #
-# 다만 연산 노드당·병렬 워커당 붙으므로 RAM 이 작은 장비에서는 낮춰 잡을 것:
+# ただし演算ノードごと・並列ワーカーごとに付くので、RAM の少ない機器では低めに設定すること:
 #   WORK_MEM=512MB ./<script>.sh
 WORK_MEM="${WORK_MEM:-4096MB}"
 export PGOPTIONS="-c work_mem=$WORK_MEM"
@@ -50,14 +50,14 @@ else
 fi
 
 if ! sql "SELECT 1 FROM store_sales LIMIT 1" >/dev/null 2>&1; then
-  echo "  store_sales 가 없습니다. §0-4 의 tpcds 준비 명령을 먼저 실행하세요."
+  echo "  store_sales がありません。§0-4 の tpcds 準備コマンドを先に実行してください。"
   exit 1
 fi
 
 BASE=$(sql "SELECT min(d_date_sk) FROM date_dim WHERE d_date >= date '1999-01-01'")
-[ -z "$BASE" ] && { echo "date_dim 이 비어 있습니다."; exit 1; }
+[ -z "$BASE" ] && { echo "date_dim が空です。"; exit 1; }
 
-# 조인키(ss_item_sk) 로 찾고 필터(ss_sold_date_sk 1년) 로 버리는 형태 — Tow 9장의 원형
+# 結合キー(ss_item_sk)で探し、フィルタ(ss_sold_date_sk 1年分)で捨てる形 — Tow 9章の原型
 QUERY="select i_brand_id, sum(ss_ext_sales_price)
        from item, store_sales
        where ss_item_sk = i_item_sk and i_manager_id = 8
@@ -86,22 +86,22 @@ bufnum() {
     | grep -oE 'hit=[0-9]+' | grep -oE '[0-9]+'
 }
 
-echo "§T-8 결합 인덱스 (TPC-DS) — ${ROUNDS}라운드 교차 측정"
-echo "대상: item(i_manager_id=8, $(sql "SELECT count(*) FROM item WHERE i_manager_id=8")행) → store_sales NL probe"
-echo "필터: ss_sold_date_sk ∈ [$BASE, $((BASE+365))) = 1999년 1년치"
+echo "§T-8 複合インデックス (TPC-DS) — ${ROUNDS}ラウンドの交互測定"
+echo "対象: item(i_manager_id=8, $(sql "SELECT count(*) FROM item WHERE i_manager_id=8")行) → store_sales NL probe"
+echo "フィルタ: ss_sold_date_sk ∈ [$BASE, $((BASE+365))) = 1999年の1年分"
 echo
 
-# ── 1) probe 노드가 어떻게 바뀌는지 (이 실습의 핵심) ────────────────────
-echo "── store_sales probe 노드의 변화 ──"
-for pair in "기본(store_sales_pkey 만)|" "결합 인덱스|$IDX_COMBINED" "커버링 인덱스|$IDX_COVER"; do
+# ── 1) probe ノードがどう変わるか (この実習の核心) ────────────────────
+echo "── store_sales probe ノードの変化 ──"
+for pair in "既定(store_sales_pkey のみ)|" "複合インデックス|$IDX_COMBINED" "カバリングインデックス|$IDX_COVER"; do
   label="${pair%%|*}"; ddl="${pair#*|}"
   setidx "$ddl"
   one "SET enable_nestloop=on;" >/dev/null
   echo "[$label]"; probe; echo
 done
 
-# ── 2) 시간 측정 (교차) ────────────────────────────────────────────────
-echo "── 측정 중 (${ROUNDS}라운드) ──"
+# ── 2) 時間測定 (交互) ────────────────────────────────────────────────
+echo "── 測定中 (${ROUNDS}ラウンド) ──"
 setidx "";              B_A=$(bufnum)
 setidx "$IDX_COMBINED"; B_B=$(bufnum)
 setidx "$IDX_COVER";    B_C=$(bufnum)
@@ -122,55 +122,55 @@ stat() { echo "$1" | tr ' ' '\n' | grep -v '^$' | sort -g \
   | awk -v l="$2" -v b="$3" '{a[NR]=$1}
       END{printf "%-30s %10s   min=%8.2f   median=%8.2f\n", l, b, a[1], (NR%2)?a[(NR+1)/2]:(a[NR/2]+a[NR/2+1])/2}'; }
 
-printf "%-30s %10s   %s\n" "조건" "probe buf" "실행시간(ms)"
+printf "%-30s %10s   %s\n" "条件" "probe buf" "実行時間(ms)"
 printf "%s\n" "---------------------------------------------------------------------------"
-stat "$A" "① NL, 결합 인덱스 없음"  "$B_A"
-stat "$B" "② NL + 결합 인덱스"      "$B_B"
-stat "$C" "③ NL + 커버링 인덱스"    "$B_C"
-stat "$H" "④ NL 금지 (Hash)"        "-"
+stat "$A" "① NL, 複合インデックスなし"  "$B_A"
+stat "$B" "② NL + 複合インデックス"      "$B_B"
+stat "$C" "③ NL + カバリングインデックス"    "$B_C"
+stat "$H" "④ NL 禁止 (Hash)"        "-"
 echo
 
-# ── 3) tpch 판과 갈리는 지점: PK 는 지울 수 없다 ───────────────────────
+# ── 3) tpch 版と分かれるポイント: PK は消せない ───────────────────────
 echo "════════════════════════════════════════════════════════════════"
-echo "tpch 판과 갈리는 지점 — 선행 컬럼이 같은 좁은 인덱스가 PK 다"
+echo "tpch 版と分かれるポイント — 先頭カラムが同じ狭いインデックスが PK である"
 echo "════════════════════════════════════════════════════════════════"
 echo
 echo "  store_sales_pkey = (ss_item_sk, ss_ticket_number)"
-echo "  결합 인덱스      = (ss_item_sk, ss_sold_date_sk)"
-echo "  → 선행 컬럼이 같다. tpch 판에서는 이럴 때 옵티마이저가 '더 작다'는 이유로"
-echo "     좁은 쪽을 계속 골라서, 좁은 인덱스를 지워야만 했다."
-echo "     여기서는 좁은 쪽이 **PK 라 지울 수 없다.** 그래도 골라 주는가?"
+echo "  複合インデックス  = (ss_item_sk, ss_sold_date_sk)"
+echo "  → 先頭カラムが同じ。tpch 版ではこういうとき、オプティマイザが「より小さい」という理由で"
+echo "     狭い方を選び続けたので、狭いインデックスを消すしかなかった。"
+echo "     ここでは狭い方が**PK なので消せない。** それでも選んでくれるか?"
 echo
 setidx "$IDX_COMBINED"
 CHOSE=$(sql "EXPLAIN (COSTS OFF) $QUERY" | grep -oE 'Index Scan using [a-z_]+ on store_sales' | head -1)
-echo "  실제 선택: ${CHOSE:-?}"
-sql "SELECT '  크기  pkey='||pg_size_pretty(pg_relation_size('store_sales_pkey'))||
-            '   결합='||pg_size_pretty(pg_relation_size('idx_ss_item_solddate'))"
+echo "  実際の選択: ${CHOSE:-?}"
+sql "SELECT '  サイズ  pkey='||pg_size_pretty(pg_relation_size('store_sales_pkey'))||
+            '   複合='||pg_size_pretty(pg_relation_size('idx_ss_item_solddate'))"
 echo
-echo "  → 골라 준다. 그리고 이유는 tpch 판의 규칙과 **정확히 같다**: 더 작은 쪽이 이긴다."
-echo "     여기서는 결합 인덱스가 PK 보다 작다 —"
-echo "     두 번째 컬럼이 ss_ticket_number(bigint 8B) 대신 ss_sold_date_sk(integer 4B) 라서다."
-echo "     즉 '좁은 인덱스가 이긴다'가 아니라 **'작은 인덱스가 이긴다'** 가 규칙이고,"
-echo "     tpch 에서 좁은 쪽이 이겼던 것은 그것이 마침 더 작았기 때문이다."
-echo "     운이 좋았을 뿐이며, 컬럼 폭이 반대였다면 PK 를 못 지워 손해를 봤을 것이다."
+echo "  → 選んでくれる。そして理由は tpch 版の規則と**まったく同じ**: 小さい方が勝つ。"
+echo "     ここでは複合インデックスが PK より小さい —"
+echo "     2番目のカラムが ss_ticket_number(bigint 8B) ではなく ss_sold_date_sk(integer 4B) だからである。"
+echo "     つまり「狭いインデックスが勝つ」ではなく**「小さいインデックスが勝つ」**が規則であり、"
+echo "     tpch で狭い方が勝ったのは、それがたまたま小さかったからである。"
+echo "     運が良かっただけで、カラム幅が逆だったら PK を消せずに損をしていたはずである。"
 echo
 
-setidx ""   # 정리
-echo "해석:"
-echo "  ①→② 에서 ss_sold_date_sk 가 Filter → Index Cond 로 올라가고"
-echo "  'Rows Removed by Filter' 행 자체가 사라진다. probe buffers 가 그만큼 줄어든다."
+setidx ""   # 後片付け
+echo "解釈:"
+echo "  ①→② で ss_sold_date_sk が Filter → Index Cond に格上げされ、"
+echo "  'Rows Removed by Filter' の行自体が消える。probe buffers がその分減る。"
 echo
-echo "  ②→③ 은 tpch 판과 결론이 갈린다. tpch 에서는 커버링의 추가 이득이 작아"
-echo "  '②에서 멈추라'가 답이었지만, 여기서는 ③이 ②를 또 한 번 크게 이긴다."
-echo "  차이의 원인은 Heap Fetches: 0 이다 — 집계 대상 ss_ext_sales_price 까지 인덱스에"
-echo "  들어가 힙을 아예 건드리지 않는다. 팩트 테이블 행이 넓을수록(store_sales 는 23컬럼)"
-echo "  힙 한 페이지에서 얻는 유효 행이 적어 커버링의 이득이 커진다."
-echo "  → '커버링은 대개 과하다'는 tpch 판의 감각을 스타 스키마에 그대로 옮기면 안 된다."
-echo "     대신 ③은 쓰기 비용을 낸다: 인덱스가 하나 더 늘고, INCLUDE 컬럼이 갱신되면"
-echo "     그 인덱스도 같이 갱신된다. §T-9 가 재는 것이 바로 그 종류의 대가다."
+echo "  ②→③ は tpch 版と結論が分かれる。tpch ではカバリングの追加利得が小さく"
+echo "  「②で止めよ」が答えだったが、ここでは③が②をもう一度大きく上回る。"
+echo "  差の原因は Heap Fetches: 0 である — 集計対象の ss_ext_sales_price までインデックスに"
+echo "  入り、ヒープにまったく触れない。ファクトテーブルの行が広いほど(store_sales は 23カラム)"
+echo "  ヒープ 1ページから得られる有効行が少なく、カバリングの利得が大きくなる。"
+echo "  → 「カバリングはたいてい過剰」という tpch 版の感覚をスタースキーマにそのまま持ち込んではならない。"
+echo "     その代わり③は書き込みコストを払う: インデックスが一つ増え、INCLUDE カラムが更新されると"
+echo "     そのインデックスも一緒に更新される。§T-9 が測るのはまさにその種の代償である。"
 echo
-echo "  ④(Hash) 와 비교해서 ②가 이겼다면, 결합 인덱스가 조인 방식의 판정을 되돌린 것이다."
+echo "  ④(Hash) と比べて②が勝ったなら、複合インデックスが結合方式の判定を覆したということである。"
 echo
-echo "  주의: 이 스크립트는 실험이 끝나면 만든 인덱스를 스스로 지운다."
-echo "        store_sales 200만 행에 인덱스를 만들고 지우기를 ${ROUNDS}회 반복하므로"
-echo "        라운드를 늘리면 그만큼 오래 걸린다(인덱스 생성이 측정보다 비싸다)."
+echo "  注意: このスクリプトは実験が終わると作ったインデックスを自ら削除する。"
+echo "        store_sales 200万行にインデックスを作っては消すことを ${ROUNDS}回繰り返すので、"
+echo "        ラウンドを増やすとその分時間がかかる(インデックス作成の方が測定より高くつく)。"

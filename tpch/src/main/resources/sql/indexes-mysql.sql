@@ -1,5 +1,5 @@
--- TPC-H 보조 인덱스 세트 - MySQL
--- EXPLAIN FORMAT=TREE / EXPLAIN ANALYZE 로 인덱스 전/후 계획 변화를 관찰한다.
+-- TPC-H 補助インデックスセット - MySQL
+-- EXPLAIN FORMAT=TREE / EXPLAIN ANALYZE でインデックス前/後の計画の変化を観察する。
 
 CREATE INDEX idx_nation_regionkey    ON nation (n_regionkey);
 CREATE INDEX idx_supplier_nationkey  ON supplier (s_nationkey);

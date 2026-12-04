@@ -1,5 +1,5 @@
--- Q18: Large Volume Customer (IN 서브쿼리 + HAVING)
--- 튜닝 포인트: 서브쿼리 최적화(semi-join 변환), lineitem 이중 접근 비용
+-- Q18: Large Volume Customer (IN サブクエリ + HAVING)
+-- チューニングポイント: サブクエリ最適化(semi-join 変換)、lineitem への二重アクセスのコスト
 select
     c_name,
     c_custkey,

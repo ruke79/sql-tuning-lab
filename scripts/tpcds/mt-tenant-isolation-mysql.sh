@@ -1,41 +1,41 @@
 #!/usr/bin/env bash
-# 멀티테넌시 분리 훈련 (TPC-DS × MySQL/InnoDB) — 네 번째이자 마지막 칸.
+# マルチテナンシー分離トレーニング (TPC-DS × MySQL/InnoDB) — 4番目にして最後のマス。
 #
-# 앞의 셋이 물은 것:
-#   tpcds × PG : 테넌트 키가 팩트에 **있을** 때 어느 전략이 나은가
-#                → 파티션은 격리가 아니고, 진짜 문제는 **흩어짐**이었다(⑥).
-#                  PostgreSQL 의 처방은 CLUSTER — 일회성이고 이후 다시 흐트러진다.
-#   tpch  × PG : 테넌트 키가 **없을** 때 (비정규화가 격리의 입장료)
-#   tpch  × MySQL : 엔진이 바뀌면 같은 전략이 같은 값을 갖는가 (아니오)
+# 前の三つが問うたこと:
+#   tpcds × PG : テナントキーがファクトに**ある**とき、どの戦略が良いか
+#                → パーティションは分離ではなく、本当の問題は**散らばり**だった(⑥)。
+#                  PostgreSQL の処方は CLUSTER — 一回限りで、その後また乱れる。
+#   tpch  × PG : テナントキーが**ない**とき (非正規化が分離の入場料)
+#   tpch  × MySQL : エンジンが変わると同じ戦略が同じ価値を持つか (いいえ)
 #
-# 이 판이 묻는 것: **PostgreSQL 이 CLUSTER 로 일회성으로 풀던 흩어짐을,
-# InnoDB 에서는 설계로 없앨 수 있는가. 그리고 그것으로 충분한가.**
+# この版が問うこと: **PostgreSQL が CLUSTER で一回限りに解いていた散らばりを、
+# InnoDB では設計でなくせるか。そしてそれで十分か。**
 #
-# InnoDB 의 PK 는 클러스터드 인덱스다. 그리고 tpcds 는 테넌트(매장)가 이미 팩트 컬럼이라
-# **PK 선두에 넣기만 하면** 테넌트 행이 물리적으로 모인다 — 그 상태가 유지된다.
-# tpch × MySQL 판에서 그 선택의 청구서는 '테넌트 이동'이었는데(대량 이관 1.5배),
-# 매장은 다른 매장이 되지 않으므로 **여기서는 그 청구서가 없다.** 이상적인 조건이다.
-# 그래서 이 판의 진짜 질문은 "충분한가"가 된다.
+# InnoDB の PK はクラスタ化インデックスである。そして tpcds はテナント(店舗)が既にファクトのカラムなので、
+# **PK の先頭に入れるだけで**テナントの行が物理的に集まる — その状態が維持される。
+# tpch × MySQL 版でその選択の請求書は「テナントの移動」だったが(大量移行 1.5倍)、
+# 店舗は別の店舗にならないので**ここではその請求書がない。** 理想的な条件である。
+# だからこの版の本当の問いは「十分か」になる。
 #
-#   A.  PK=(ss_item_sk, ss_ticket_number)  — 원본 PK. 테넌트는 보조 인덱스로 찾는다.
-#   A′. PK=(ss_store_sk, ss_item_sk, ss_ticket_number) — 테넌트를 PK 선두로.
-#   B.  A′ + LIST 파티션 12개
-#   C.  테넌트별 데이터베이스 12개
+#   A.  PK=(ss_item_sk, ss_ticket_number)  — 元の PK。テナントはセカンダリインデックスで探す。
+#   A′. PK=(ss_store_sk, ss_item_sk, ss_ticket_number) — テナントを PK の先頭に。
+#   B.  A′ + LIST パーティション 12個
+#   C.  テナント別データベース 12個
 #
-# 재는 것:
-#   ① 테넌트 범위 조회
-#   ② 흩어짐의 InnoDB 판   — PostgreSQL 은 힙 페이지 분산이었다. InnoDB 에서는 무엇인가.
-#   ③ 시끄러운 이웃         — ⑥의 그 1.35x 가 설계로 사라지는가 (핵심)
-#   ④ WHERE 누락 유출 / RLS 부재
-#   ⑤ 파티션 제약           — ERROR 1503. tpcds 에서는 대가가 다르다
-#   ⑥ 청구서가 없다는 확인  — 매장은 안 움직인다
+# 測るもの:
+#   ① テナント範囲の検索
+#   ② 散らばりの InnoDB 版   — PostgreSQL ではヒープページの分散だった。InnoDB では何か。
+#   ③ 騒がしい隣人           — ⑥のあの 1.35x が設計で消えるか (核心)
+#   ④ WHERE 漏れによる流出 / RLS の不在
+#   ⑤ パーティション制約     — ERROR 1503。tpcds では代償が異なる
+#   ⑥ 請求書がないことの確認 — 店舗は動かない
 #
-# 사용법:
-#   ./mt-tenant-isolation-mysql.sh          # 전부 (약 4분)
+# 使い方:
+#   ./mt-tenant-isolation-mysql.sh          # すべて (約 4分)
 #   ONLY=123 ./mt-tenant-isolation-mysql.sh
 #   KEEP=1 ./mt-tenant-isolation-mysql.sh
 #
-# 선행 조건: MySQL 에 tpcds 가 적재돼 있어야 한다. 없으면 ./scripts/restore-lab.sh --mysql
+# 前提条件: MySQL に tpcds がロードされていること。なければ ./scripts/restore-lab.sh --mysql
 set -uo pipefail
 
 REPEAT="${1:-4}"
@@ -48,8 +48,8 @@ MYPASS="${MYSQL_PASS:-tuner}"
 
 MYCON="${MYSQL_CONTAINER:-tuninglab-mysql}"
 
-# 호스트에 클라이언트가 없으면 컨테이너 안의 것을 쓴다(psql 쪽과 같은 구조).
-# docker 경로에 -t 를 주면 출력에 CR 이 섞여 숫자 비교가 에러 없이 어긋난다 — -i 만.
+# ホストにクライアントがなければコンテナ内のものを使う(psql 側と同じ構造)。
+# docker 経路で -t を付けると出力に CR が混ざり、数値比較がエラーなしにずれる — -i だけ。
 if command -v mysql >/dev/null 2>&1; then
   MYVIA=host
   mycli_as() { local u="$1" p="$2"; shift 2; mysql -h "$MYHOST" -P "$MYPORT" -u "$u" -p"$p" "$@"; }
@@ -57,12 +57,12 @@ elif command -v docker >/dev/null 2>&1 && docker ps -a --format '{{.Names}}' 2>/
   MYVIA=docker
   mycli_as() { local u="$1" p="$2"; shift 2; docker exec -i "$MYCON" mysql -u "$u" -p"$p" "$@"; }
 else
-  echo "  mysql 클라이언트도 $MYCON 컨테이너도 없습니다. 둘 중 하나:"
+  echo "  mysql クライアントも $MYCON コンテナもありません。どちらか一つ:"
   echo "    sudo apt install mysql-client"
   echo "    docker compose -f docker/docker-compose.yml up -d mysql"
   exit 1
 fi
-# ④ 는 앱 계정(mt_app)으로도 붙어야 하므로 계정을 인자로 받는 형태가 바탕이다.
+# ④ はアプリアカウント(mt_app)でも接続する必要があるので、アカウントを引数で受け取る形が土台である。
 mycli() { mycli_as "$MYUSER" "$MYPASS" "$@"; }
 my()  { mycli -N -B "$@" 2>/dev/null; }
 q()   { my tpcds -e "$1"; }
@@ -70,15 +70,15 @@ qe()  { mycli tpcds -e "$1" 2>&1 | grep -v '^mysql: \[Warning\]'; }
 qv()  { mycli tpcds -e "$1" 2>&1 | grep -v '^mysql: \[Warning\]'; }
 
 if ! q "SELECT 1 FROM store_sales LIMIT 1" >/dev/null 2>&1; then
-  echo "  MySQL 의 tpcds.store_sales 가 없습니다. 둘 중 하나:"
-  echo "    ./scripts/restore-lab.sh --mysql        # 빠진 것만 알아서 채운다(권장)"
+  echo "  MySQL の tpcds.store_sales がありません。どちらか一つ:"
+  echo "    ./scripts/restore-lab.sh --mysql        # 欠けているものだけ自動で補う(推奨)"
   echo "    ./gradlew :tpcds:bootRun --args=\"schema --db=mysql\""
   echo "    ./gradlew :tpcds:bootRun --args=\"load   --db=mysql\""
-  echo "    ./gradlew :tpcds:bootRun --args=\"index  --db=mysql\"   # 빠뜨리기 쉽다 — 실제로 빠져 있었다"
+  echo "    ./gradlew :tpcds:bootRun --args=\"index  --db=mysql\"   # 忘れやすい — 実際に抜けていた"
   exit 1
 fi
 
-best() {  # 벽시계 최소값. 수십 ms 이상짜리만 이걸로 본다(왕복비는 아래 RT 로 찍는다).
+best() {  # 壁時計の最小値。数十 ms 以上のものだけこれで見る(往復コストは下の RT で表示する)。
   local Q="$1" b="" v s e
   q "$Q" >/dev/null 2>&1
   for _ in $(seq "$REPEAT"); do
@@ -96,20 +96,20 @@ NSS=$(q "SELECT count(*) FROM store_sales WHERE ss_store_sk IS NOT NULL")
 D1=$(q "SELECT min(d_date_sk) FROM date_dim WHERE d_year=1999 AND d_moy=6")
 D2=$(q "SELECT max(d_date_sk) FROM date_dim WHERE d_year=1999 AND d_moy=6")
 
-# 벽시계 값에는 클라이언트 왕복이 통째로 들어간다. 크기가 환경마다 다르니(특히
-# docker exec 는 프로세스를 하나 더 띄운다) 짐작하지 말고 재서 찍는다.
+# 壁時計の値にはクライアントの往復がまるごと含まれる。大きさが環境ごとに違うので(特に
+# docker exec はプロセスをもう一つ起動する)、推測せず測って表示する。
 RT=$( b=""; for _ in 1 2 3; do
         s=$(date +%s%N); q "SELECT 1" >/dev/null 2>&1; e=$(date +%s%N)
         v=$(( (e-s)/1000000 )); [ -z "$b" ] && b=$v || { [ "$v" -lt "$b" ] && b=$v; }
       done; echo "$b" )
 
-echo "멀티테넌시 분리 훈련 (TPC-DS × MySQL $(q "SELECT VERSION()") / InnoDB)"
-echo "테넌트 ${TEN}개(매장), store_sales ${NSS} 행, 각 측정 ${REPEAT}회 최소값"
+echo "マルチテナンシー分離トレーニング (TPC-DS × MySQL $(q "SELECT VERSION()") / InnoDB)"
+echo "テナント ${TEN}個(店舗)、store_sales ${NSS} 行、各測定 ${REPEAT}回の最小値"
 echo "buffer pool $(q "SELECT ROUND(@@innodb_buffer_pool_size/1048576)")MB"
-echo "클라이언트 ${MYVIA} — 빈 쿼리 왕복 ${RT}ms. **아래 벽시계 값 전부에 이만큼이 들어 있다**"
+echo "クライアント ${MYVIA} — 空クエリの往復 ${RT}ms。**以下の壁時計の値すべてにこの分が含まれている**"
 echo
-echo "  ※ 이 판의 전제: 테넌트(매장)가 **이미 팩트 컬럼**이고, 매장은 다른 매장이 되지 않는다."
-echo "     tpch × MySQL 판에서 'PK 선두' 선택의 청구서였던 테넌트 이동이 여기엔 없다."
+echo "  ※ この版の前提: テナント(店舗)が**既にファクトのカラム**であり、店舗は別の店舗にならない。"
+echo "     tpch × MySQL 版で「PK 先頭」の選択の請求書だったテナント移動が、ここにはない。"
 echo
 
 teardown() {
@@ -120,7 +120,7 @@ teardown() {
   my -e "DROP USER IF EXISTS 'mt_app'@'%'" >/dev/null 2>&1
 }
 
-echo "── 준비 ──"
+echo "── 準備 ──"
 teardown
 COLS="ss_store_sk INT NOT NULL, ss_item_sk INT NOT NULL, ss_ticket_number BIGINT NOT NULL,
       ss_sold_date_sk INT, ss_customer_sk INT,
@@ -151,80 +151,80 @@ for n in $(seq 1 "$TEN"); do
          ANALYZE TABLE mt_s$n.store_sales;" >/dev/null 2>&1
 done
 TD=$(date +%s)
-[ "$(q "SELECT count(*) FROM ss_a")" = "$NSS" ] || { echo "  [중단] ss_a 적재 실패"; exit 1; }
-sz() { q "SELECT CONCAT(ROUND(data_length/1048576),'MB 데이터 / ',ROUND(index_length/1048576),'MB 인덱스')
+[ "$(q "SELECT count(*) FROM ss_a")" = "$NSS" ] || { echo "  [中断] ss_a のロード失敗"; exit 1; }
+sz() { q "SELECT CONCAT(ROUND(data_length/1048576),'MB データ / ',ROUND(index_length/1048576),'MB インデックス')
           FROM information_schema.tables WHERE table_schema='tpcds' AND table_name='$1'"; }
 printf "  A  PK=(item,ticket) + KEY(store,date)   %3ds   %s\n" $((TA-T0)) "$(sz ss_a)"
 printf "  A′ PK=(store,item,ticket)               %3ds   %s\n" $((TB-TA)) "$(sz ss_ac)"
-printf "  B  A′ + LIST 파티션 %2d개                %3ds   %s\n" "$TEN" $((TC-TB)) "$(sz ss_part)"
-printf "  C  테넌트별 DB %2d개                     %3ds\n" "$TEN" $((TD-TC))
+printf "  B  A′ + LIST パーティション %2d個                %3ds   %s\n" "$TEN" $((TC-TB)) "$(sz ss_part)"
+printf "  C  テナント別 DB %2d個                     %3ds\n" "$TEN" $((TD-TC))
 echo
 
 QA="SELECT count(*), sum(ss_ext_sales_price) FROM ss_a    WHERE ss_store_sk=$T_ME AND ss_sold_date_sk BETWEEN $D1 AND $D2"
 QAC="SELECT count(*), sum(ss_ext_sales_price) FROM ss_ac  WHERE ss_store_sk=$T_ME AND ss_sold_date_sk BETWEEN $D1 AND $D2"
 QB="SELECT count(*), sum(ss_ext_sales_price) FROM ss_part WHERE ss_store_sk=$T_ME AND ss_sold_date_sk BETWEEN $D1 AND $D2"
 QC="SELECT count(*), sum(ss_ext_sales_price) FROM mt_s$T_ME.store_sales WHERE ss_sold_date_sk BETWEEN $D1 AND $D2"
-# 이웃이 도는 무거운 조회 — 한 매장 전체 집계. ③의 주인공이다.
+# 隣人が回す重い検索 — 一店舗全体の集計。③の主役である。
 NA="SELECT count(*), sum(ss_net_profit) FROM ss_a    WHERE ss_store_sk=$T_OTHER"
 NAC="SELECT count(*), sum(ss_net_profit) FROM ss_ac  WHERE ss_store_sk=$T_OTHER"
 
 # ══════════════════════════════════════════════════════════════════════
 if want 1; then
-echo "── ① 테넌트 범위 조회 (한 매장의 한 달) ──"
-printf "  %-26s %-44s %s\n" "전략" "계획" "min(ms)"
+echo "── ① テナント範囲の検索 (一店舗の 1か月) ──"
+printf "  %-26s %-44s %s\n" "戦略" "計画" "min(ms)"
 printf "  %s\n" "-------------------------------------------------------------------------------------"
-printf "  %-26s %-44s %s\n" "A  원본 PK + 보조 인덱스" "$(plan_of "$QA")"  "$(best "$QA")"
-printf "  %-26s %-44s %s\n" "A′ 테넌트가 PK 선두"      "$(plan_of "$QAC")" "$(best "$QAC")"
-printf "  %-26s %-44s %s\n" "B  파티션"                "$(plan_of "$QB")"  "$(best "$QB")"
-printf "  %-26s %-44s %s\n" "C  테넌트별 DB"           "$(plan_of "$QC")"  "$(best "$QC")"
+printf "  %-26s %-44s %s\n" "A  元の PK + セカンダリインデックス" "$(plan_of "$QA")"  "$(best "$QA")"
+printf "  %-26s %-44s %s\n" "A′ テナントが PK 先頭"      "$(plan_of "$QAC")" "$(best "$QAC")"
+printf "  %-26s %-44s %s\n" "B  パーティション"                "$(plan_of "$QB")"  "$(best "$QB")"
+printf "  %-26s %-44s %s\n" "C  テナント別 DB"           "$(plan_of "$QC")"  "$(best "$QC")"
 echo
-echo "  좁은 범위(한 달)에서는 넷이 비슷하다. 보조 인덱스 (store, date) 가 이 질문에"
-echo "  딱 맞아 A 도 적은 행만 만지기 때문이다. **갈리는 것은 범위가 넓어질 때다** — ②."
+echo "  狭い範囲(1か月)では四つとも似ている。セカンダリインデックス (store, date) がこの問いに"
+echo "  ぴったり合い、A も少ない行しか触らないからである。**分かれるのは範囲が広がるときである** — ②。"
 echo
 fi
 
 # ══════════════════════════════════════════════════════════════════════
 if want 2; then
-echo "── ② 흩어짐의 InnoDB 판 — 한 매장 **전체**를 집계하면 ──"
-printf "  %-26s %-44s %s\n" "전략" "계획" "min(ms)"
+echo "── ② 散らばりの InnoDB 版 — 一店舗の**全体**を集計すると ──"
+printf "  %-26s %-44s %s\n" "戦略" "計画" "min(ms)"
 printf "  %s\n" "-------------------------------------------------------------------------------------"
-printf "  %-26s %-44s %s\n" "A  원본 PK + 보조 인덱스" "$(plan_of "$NA")"  "$(best "$NA")"
-printf "  %-26s %-44s %s\n" "A′ 테넌트가 PK 선두"      "$(plan_of "$NAC")" "$(best "$NAC")"
+printf "  %-26s %-44s %s\n" "A  元の PK + セカンダリインデックス" "$(plan_of "$NA")"  "$(best "$NA")"
+printf "  %-26s %-44s %s\n" "A′ テナントが PK 先頭"      "$(plan_of "$NAC")" "$(best "$NAC")"
 echo
-echo "  PostgreSQL tpcds 판 ⑥에서는 이 차이를 **힙 페이지 분산**으로 봤다 —"
-echo "  매장 7 의 행이 18,752 페이지 중 16,404 페이지에 걸쳐 있었다(ctid 로 측정)."
-echo "  InnoDB 에는 힙이 없다. 테이블이 곧 PK 트리다. 그래서 같은 문제가 다른 모습으로 나온다:"
-echo "  **보조 인덱스에서 찾은 행마다 PK 로 클러스터드 인덱스를 되찾아가는 횟수**다."
+echo "  PostgreSQL tpcds 版 ⑥ではこの差を**ヒープページの分散**として見た —"
+echo "  店舗 7 の行が 18,752 ページ中 16,404 ページにまたがっていた(ctid で測定)。"
+echo "  InnoDB にはヒープがない。テーブルがそのまま PK ツリーである。だから同じ問題が別の姿で現れる:"
+echo "  **セカンダリインデックスで見つけた行ごとに、PK でクラスタ化インデックスを引き直す回数**である。"
 echo
-echo "  계획의 'Index lookup'(A) vs 'Index lookup ... using PRIMARY'(A′) 가 그 표시인데,"
-echo "  둘 다 같은 행수를 읽는다(Handler_read_next 로 확인하면 동일하다). 그러니 행 수로는"
-echo "  안 보이고, **되찾기가 사라지면 없어지는가**로 증명해야 한다. 커버링 인덱스로 확인한다:"
+echo "  計画の 'Index lookup'(A) vs 'Index lookup ... using PRIMARY'(A′) がその印だが、"
+echo "  どちらも同じ行数を読む(Handler_read_next で確認すると同一)。だから行数では"
+echo "  見えず、**引き直しがなくなれば消えるか**で証明する必要がある。カバリングインデックスで確認する:"
 q "ALTER TABLE ss_a ADD KEY k_cover (ss_store_sk, ss_net_profit); ANALYZE TABLE ss_a;" >/dev/null 2>&1
-printf "    A + 커버링 인덱스          %-40s %s ms\n" "$(plan_of "$NA")" "$(best "$NA")"
+printf "    A + カバリングインデックス          %-40s %s ms\n" "$(plan_of "$NA")" "$(best "$NA")"
 q "ALTER TABLE ss_a DROP KEY k_cover; ANALYZE TABLE ss_a;" >/dev/null 2>&1
 echo
-echo "  → 되찾기를 없애니 A 가 A′ 수준이 된다. 비용의 정체가 확인된 셈이다."
-echo "     다만 커버링은 **질문마다** 필요한 컬럼이 달라 인덱스가 늘어난다."
-echo "     A′ 는 질문이 무엇이든 테넌트 행이 이미 모여 있다 — 그게 PK 선두의 값이다."
-echo "  → PostgreSQL 의 CLUSTER 는 일회성이라 쓰기가 쌓이면 다시 흐트러지지만,"
-echo "     InnoDB 의 PK 순서는 **구조**라 유지된다. 엔진이 주는 것이다."
+echo "  → 引き直しをなくすと A が A′ の水準になる。コストの正体が確認できたわけである。"
+echo "     ただしカバリングは**問いごとに**必要なカラムが違うので、インデックスが増える。"
+echo "     A′ は問いが何であれテナントの行が既に集まっている — それが PK 先頭の価値である。"
+echo "  → PostgreSQL の CLUSTER は一回限りなので書き込みが積み重なるとまた乱れるが、"
+echo "     InnoDB の PK 順序は**構造**なので維持される。エンジンが与えてくれるものである。"
 echo
 fi
 
 # ══════════════════════════════════════════════════════════════════════
 if want 3; then
 if ! command -v mysqlslap >/dev/null 2>&1; then
-  echo "── ③ 시끄러운 이웃 — mysqlslap 이 없어 건너뛴다 ──"; echo
+  echo "── ③ 騒がしい隣人 — mysqlslap がないのでスキップする ──"; echo
 else
-echo "── ③ 시끄러운 이웃 — ⑥의 1.35x 가 설계로 사라지는가 ──"
-echo "  피해자: 매장 $T_ME 의 한 달 조회 1세션. 이웃: 매장 $T_OTHER 전체 집계 4세션."
+echo "── ③ 騒がしい隣人 — ⑥の 1.35x が設計で消えるか ──"
+echo "  被害者: 店舗 $T_ME の 1か月検索 1セッション。隣人: 店舗 $T_OTHER の全体集計 4セッション。"
 echo
 slap() { mysqlslap -h "$MYHOST" -P "$MYPORT" -u "$MYUSER" -p"$MYPASS" --create-schema=tpcds \
            -q "$1" -c "$2" -i "$3" --no-drop 2>/dev/null \
          | grep -oE 'Average number of seconds[^0-9]*[0-9.]+' | grep -oE '[0-9.]+$'; }
-printf "  %-24s %10s %12s %12s %s\n" "전략" "이웃1회" "피해자 혼자" "이웃 동시" "지연 증가분"
+printf "  %-24s %10s %12s %12s %s\n" "戦略" "隣人1回" "被害者単独" "隣人同時" "遅延の増加分"
 printf "  %s\n" "---------------------------------------------------------------------------------"
-for pair in "A  원본 PK|$QA|$NA" "A′ 테넌트가 PK 선두|$QAC|$NAC"; do
+for pair in "A  元の PK|$QA|$NA" "A′ テナントが PK 先頭|$QAC|$NAC"; do
   L="${pair%%|*}"; r="${pair#*|}"; V="${r%%|*}"; N="${r##*|}"
   nc=$(best "$N")
   a=$(slap "$V" 1 60)
@@ -234,31 +234,31 @@ for pair in "A  원본 PK|$QA|$NA" "A′ 테넌트가 PK 선두|$QAC|$NAC"; do
     "$(awk -v x="$a" -v y="$b" 'BEGIN{printf "+%.4f", y-x}')"
 done
 echo
-echo "  해석 — **가설이 반증됐다. 이 절은 그 기록이다.**"
-echo "   처음에 이렇게 썼다: \"②에서 이웃 조회가 A′ 에서 훨씬 싸니, 이웃이 적게 일하고"
-echo "   따라서 피해도 줄 것이다.\" 재 보니 **반대였다** — 이웃 1회 비용은 6배 넘게 줄었는데"
-echo "   피해자의 지연 증가분은 오히려 2배가 됐다."
+echo "  解釈 — **仮説が反証された。この節はその記録である。**"
+echo "   最初はこう書いた: \"②で隣人の検索が A′ ではるかに安いので、隣人の仕事が減り、"
+echo "   したがって被害も減るだろう。\" 測ってみると**逆だった** — 隣人 1回のコストは 6倍以上減ったのに、"
+echo "   被害者の遅延の増加分はむしろ 2倍になった。"
 echo
-echo "   왜인가. 이웃의 **한 번**이 싸지면 같은 시간에 **더 많이** 돌기 때문이다."
-echo "   부하는 '쿼리 한 번의 비용 × 빈도'인데, 앞엣것만 줄이고 뒤엣것을 놔두면 총량은 안 준다."
-echo "   여기서 이웃은 고정 횟수(mysqlslap -i)로 돌므로 싸질수록 더 자주 때린다."
-echo "   즉 **이 측정은 '같은 이웃'을 비교한 것이 아니다** — 배치를 바꾸면 이웃이 하는 일의"
-echo "   성질 자체가 바뀌어서, 엄밀히 통제된 비교가 애초에 불가능하다."
+echo "   なぜか。隣人の**一回**が安くなると、同じ時間に**より多く**回るからである。"
+echo "   負荷は「クエリ一回のコスト × 頻度」であり、前者だけ減らして後者を放置すれば総量は減らない。"
+echo "   ここで隣人は固定回数(mysqlslap -i)で回るので、安くなるほど頻繁に叩く。"
+echo "   つまり**この測定は「同じ隣人」を比較したものではない** — 配置を変えると隣人のやる仕事の"
+echo "   性質そのものが変わるので、厳密に統制された比較はそもそも不可能である。"
 echo
-echo "   그리고 A′ 의 피해자 자신이 더 느리다(혼자 값을 보라). 한 달짜리 좁은 범위에는"
-echo "   (store, date) 보조 인덱스가 PK 범위보다 낫기 때문이다 — ①에서 이미 보인 것이다."
-echo "   분모가 다르니 비율로 비교하면 더 헷갈린다. 그래서 위 표는 증가분(절대값)을 쓴다."
+echo "   そして A′ の被害者自身の方が遅い(単独の値を見よ)。1か月の狭い範囲には"
+echo "   (store, date) セカンダリインデックスの方が PK 範囲より良いからである — ①で既に見たことである。"
+echo "   分母が違うので比率で比べるとさらに紛らわしい。だから上の表は増加分(絶対値)を使う。"
 echo
-echo "   → 남는 결론: **물리 배치는 '넓은 범위 한 방'을 싸게 만들지, 이웃 문제를 풀지 않는다.**"
-echo "     PostgreSQL tpcds 판 ⑥-2 가 'CPU 는 어떤 전략도 못 막는다'로 끝난 것과 같은 자리이고,"
-echo "     여기서는 한 걸음 더 나간다 — 싸게 만든 것이 오히려 더 자주 오게 만들 수도 있다."
+echo "   → 残る結論: **物理配置は「広い範囲の一発」を安くするのであって、隣人問題を解くものではない。**"
+echo "     PostgreSQL tpcds 版 ⑥-2 が「CPU はどの戦略でも防げない」で終わったのと同じ位置であり、"
+echo "     ここではもう一歩進む — 安くしたことがかえってより頻繁に来させることもありうる。"
 echo
 fi
 fi
 
 # ══════════════════════════════════════════════════════════════════════
 if want 4; then
-echo "── ④ WHERE 누락 유출 / RLS 부재 ──"
+echo "── ④ WHERE 漏れによる流出 / RLS の不在 ──"
 MINE=$(q "SELECT count(*) FROM ss_a WHERE ss_store_sk=$T_ME")
 q "CREATE FUNCTION app_store() RETURNS INT DETERMINISTIC NO SQL RETURN CAST(@app_store AS SIGNED);
    CREATE OR REPLACE VIEW v_ss AS SELECT * FROM ss_a WHERE ss_store_sk = app_store();" >/dev/null 2>&1
@@ -266,78 +266,78 @@ my -e "CREATE USER IF NOT EXISTS 'mt_app'@'%' IDENTIFIED BY 'x';
        GRANT SELECT ON tpcds.v_ss TO 'mt_app'@'%';
        GRANT EXECUTE ON FUNCTION tpcds.app_store TO 'mt_app'@'%';" >/dev/null 2>&1
 APP() { mycli_as mt_app x -N -B tpcds -e "$1" 2>&1 | grep -v '^mysql: \[Warning\]'; }
-printf "  내 테넌트 %s 행 / 전체 %s 행\n\n" "$MINE" "$NSS"
-printf "  %-30s %12s   %s\n" "전략" "돌아온 행수" "판정"
+printf "  自分のテナント %s 行 / 全体 %s 行\n\n" "$MINE" "$NSS"
+printf "  %-30s %12s   %s\n" "戦略" "返った行数" "判定"
 printf "  %s\n" "---------------------------------------------------------------"
-jd() { [ "$1" = "$MINE" ] && echo "격리됨" || echo "**유출**"; }
-for pair in "A  원본 PK|SELECT count(*) FROM ss_a" \
-            "A′ PK 선두|SELECT count(*) FROM ss_ac" \
-            "B  파티션|SELECT count(*) FROM ss_part" \
-            "C  테넌트별 DB|SELECT count(*) FROM mt_s$T_ME.store_sales"; do
+jd() { [ "$1" = "$MINE" ] && echo "分離されている" || echo "**流出**"; }
+for pair in "A  元の PK|SELECT count(*) FROM ss_a" \
+            "A′ PK 先頭|SELECT count(*) FROM ss_ac" \
+            "B  パーティション|SELECT count(*) FROM ss_part" \
+            "C  テナント別 DB|SELECT count(*) FROM mt_s$T_ME.store_sales"; do
   L="${pair%%|*}"; Q2="${pair#*|}"; R=$(q "$Q2")
   printf "  %-30s %12s   %s\n" "$L" "$R" "$(jd "$R")"
 done
 V=$(APP "SET @app_store=$T_ME; SELECT count(*) FROM v_ss" | tail -1)
-printf "  %-30s %12s   %s\n" "뷰+권한 (앱 계정)" "${V:-?}" "$(jd "${V:-0}")"
-printf "  %-30s %12s\n" "앱 계정이 원본 직접" "$(APP "SELECT count(*) FROM ss_a" | head -1 | cut -c1-40)"
+printf "  %-30s %12s   %s\n" "ビュー+権限 (アプリアカウント)" "${V:-?}" "$(jd "${V:-0}")"
+printf "  %-30s %12s\n" "アプリアカウントが元テーブルを直接" "$(APP "SELECT count(*) FROM ss_a" | head -1 | cut -c1-40)"
 echo
-echo "  네 판 모두 같은 결론이다 — **파티션은 격리가 아니다.** 그리고 MySQL 에서 격리를 주는"
-echo "  것은 정책이 아니라 권한 경계뿐이다(뷰만 주기 / DB 를 나누기). tpch × MySQL 판과 동일."
+echo "  四つの版すべて同じ結論である — **パーティションは分離ではない。** そして MySQL で分離をもたらす"
+echo "  のはポリシーではなく権限の境界だけである(ビューだけ与える / DB を分ける)。tpch × MySQL 版と同一。"
 echo
 fi
 
 # ══════════════════════════════════════════════════════════════════════
 if want 5; then
-echo "── ⑤ 파티션 제약 — 같은 ERROR 1503, 다른 대가 ──"
+echo "── ⑤ パーティション制約 — 同じ ERROR 1503、異なる代償 ──"
 E=$(qe "CREATE TABLE ss_bad ($COLS, PRIMARY KEY (ss_item_sk, ss_ticket_number)) ENGINE=InnoDB
         PARTITION BY LIST (ss_store_sk) (PARTITION p1 VALUES IN (1));" | head -1)
 echo "  PARTITION BY LIST (ss_store_sk), PRIMARY KEY (ss_item_sk, ss_ticket_number)"
-echo "  → ${E:-(성공했다 — 확인 필요)}"
+echo "  → ${E:-(成功した — 確認が必要)}"
 q "DROP TABLE IF EXISTS ss_bad" >/dev/null 2>&1
 echo
-echo "  tpch × MySQL 판에서와 같은 제약이지만 **대가가 다르다.**"
-echo "   · tpch 에서는 이 제약이 '테넌트를 PK 에 넣어라'를 강제했고, 그 결정의 청구서가"
-echo "     테넌트 이동(대량 이관 1.5배)이었다. 고객의 국가는 움직이기 때문이다."
-echo "   · tpcds 에서는 매장이 안 움직이므로 그 청구서가 없다. 제약이 강제하는 선택이"
-echo "     마침 ②에서 이미 원하던 선택과 같다 — **제약이 손해가 아닌 드문 경우다.**"
+echo "  tpch × MySQL 版と同じ制約だが、**代償が異なる。**"
+echo "   · tpch ではこの制約が「テナントを PK に入れよ」を強制し、その決定の請求書が"
+echo "     テナントの移動(大量移行 1.5倍)だった。顧客の国は動くからである。"
+echo "   · tpcds では店舗が動かないのでその請求書がない。制約が強制する選択が"
+echo "     たまたま②で既に望んでいた選択と同じである — **制約が損にならない珍しいケースである。**"
 echo
 fi
 
 # ══════════════════════════════════════════════════════════════════════
 if want 6; then
-echo "── ⑥ 그 청구서가 정말 없는가 ──"
-echo "  tpch × MySQL 판 ⑥은 'PK 선두는 테넌트가 잘 안 바뀔 때만 옳다'로 끝났다."
-echo "  그 조건이 여기서 성립하는지 데이터로 확인한다:"
-# 한글 별칭은 백틱으로 감싼다 — 안 그러면 ERROR 1064 로 깨진다(실제로 그랬다).
-# 그리고 이 쿼리가 실패하면 아래 주장을 뒷받침할 근거가 없어지므로, 실패를 삼키지 않는다.
+echo "── ⑥ その請求書は本当にないのか ──"
+echo "  tpch × MySQL 版 ⑥は「PK 先頭はテナントがめったに変わらないときだけ正しい」で終わった。"
+echo "  その条件がここで成り立つかをデータで確認する:"
+# 非 ASCII(日本語)の別名はバッククォートで囲む — そうしないと ERROR 1064 で壊れる(実際にそうなった)。
+# そしてこのクエリが失敗すると下の主張を裏付ける根拠がなくなるので、失敗を握りつぶさない。
 qv "SELECT
-      (SELECT count(*) FROM store)                                  AS \`매장수\`,
-      (SELECT count(DISTINCT ss_store_sk) FROM store_sales)         AS \`팩트에_등장하는_매장\`,
+      (SELECT count(*) FROM store)                                  AS \`店舗数\`,
+      (SELECT count(DISTINCT ss_store_sk) FROM store_sales)         AS \`ファクトに登場する店舗\`,
       (SELECT count(*) FROM information_schema.columns
         WHERE table_schema='tpcds' AND table_name='store'
-          AND column_name IN ('s_rec_start_date','s_rec_end_date')) AS \`SCD_이력컬럼\`;"
+          AND column_name IN ('s_rec_start_date','s_rec_end_date')) AS \`SCD_履歴カラム\`;"
 echo
-echo "  \`SCD_이력컬럼\` 이 2 라면 store 에 s_rec_start_date / s_rec_end_date 가 있다는 뜻이고,"
-echo "  그것은 이 차원이 **SCD Type 2**(느리게 변하는 차원)로 설계됐다는 표시다 —"
-echo "  매장의 속성이 바뀌면 기존 행을 고치는 대신 **새 행을 추가**한다."
-echo "  즉 이미 팔린 매출의 ss_store_sk 는 옮겨지지 않는다. 사실상 불변 축이다."
+echo "  \`SCD_履歴カラム\` が 2 なら store に s_rec_start_date / s_rec_end_date があるという意味であり、"
+echo "  それはこのディメンションが **SCD Type 2**(緩やかに変化するディメンション)として設計された印である —"
+echo "  店舗の属性が変わると既存の行を直す代わりに**新しい行を追加**する。"
+echo "  つまり既に売れた売上の ss_store_sk は移されない。事実上不変の軸である。"
 echo
-echo "  → 그래서 이 칸(tpcds × InnoDB)이 네 조합 중 **PK 선두 전략이 가장 잘 맞는 자리**다:"
-echo "     테넌트 키가 이미 팩트에 있고(tpch 와 다름), PK 에 넣어도 청구서가 없고(tpch 와 다름),"
-echo "     넣으면 흩어짐이 구조적으로 사라진다(PostgreSQL 과 다름)."
-echo "     같은 전략이 어느 칸에서는 최선이고 어느 칸에서는 손해라는 것 — 그게 네 판을 다 돌린 이유다."
+echo "  → だからこのマス(tpcds × InnoDB)が四つの組み合わせの中で**PK 先頭戦略が最もよく合う場所**である:"
+echo "     テナントキーが既にファクトにあり(tpch と違う)、PK に入れても請求書がなく(tpch と違う)、"
+echo "     入れれば散らばりが構造的に消える(PostgreSQL と違う)。"
+echo "     同じ戦略があるマスでは最善で、あるマスでは損になるということ — それが四つの版をすべて回した理由である。"
 echo
 fi
 
 # ══════════════════════════════════════════════════════════════════════
-echo "정리:"
+echo "後片付け:"
 if [ "${KEEP:-0}" = "1" ]; then
-  echo "  KEEP=1 — 남겨 둔다: ss_a / ss_ac / ss_part / DB mt_s* / 뷰 v_ss / 함수 app_store / 계정 mt_app"
+  echo "  KEEP=1 — 残しておく: ss_a / ss_ac / ss_part / DB mt_s* / ビュー v_ss / 関数 app_store / アカウント mt_app"
 else
   teardown
   L1=$(q "SELECT count(*) FROM information_schema.tables WHERE table_schema='tpcds' AND table_name LIKE 'ss\\_%'")
   L2=$(q "SELECT count(*) FROM information_schema.schemata WHERE schema_name LIKE 'mt\\_s%'")
   L3=$(q "SELECT count(*) FROM mysql.user WHERE user='mt_app'")
-  echo "  실험 객체를 지웠다 (tpcds 원본은 건드리지 않았다)."
-  echo "  남은 ss_* ${L1} / mt_s* DB ${L2} / mt_app 계정 ${L3}   (전부 0 이어야 한다)"
+  echo "  実験オブジェクトを削除した (tpcds の元データには触れていない)。"
+  echo "  残りの ss_* ${L1} / mt_s* DB ${L2} / mt_app アカウント ${L3}   (すべて 0 であるべき)"
 fi

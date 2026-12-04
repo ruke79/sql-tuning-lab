@@ -33,15 +33,15 @@ public class IsolationLevelCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "READ COMMITTED 와 REPEATABLE READ 의 차이를 실제 현상으로 설명해 주세요.";
+        return "READ COMMITTED と REPEATABLE READ の違いを実際の現象で説明してください。";
     }
 
     @Override
     public String claim() {
-        return "READ COMMITTED 는 같은 트랜잭션 안에서 두 번 읽으면 값이 달라질 수 있고(non-repeatable read), REPEATABLE READ 는 달라지지 않는다";
+        return "READ COMMITTED は同じトランザクション内で 2 回読むと値が変わりうる(non-repeatable read)が、REPEATABLE READ は変わらない";
     }
 
-    /** PostgreSQL 의 MVCC 스냅샷은 결정적이라 H2 때와 달리 환경 의존으로 두지 않는다. */
+    /** PostgreSQL の MVCC スナップショットは決定的なので、H2 のときと違って環境依存扱いにはしない。 */
     @Override
     public boolean nondeterministic() {
         return false;
@@ -56,22 +56,22 @@ public class IsolationLevelCase extends VerificationCase {
         int readCommittedDelta = readTwiceWhileUpdated(Connection.TRANSACTION_READ_COMMITTED);
         int repeatableReadDelta = readTwiceWhileUpdated(Connection.TRANSACTION_REPEATABLE_READ);
 
-        evidence.fact("DB 제품", databaseProduct());
-        evidence.fact("READ COMMITTED — 두 번째 읽기 - 첫 번째 읽기", readCommittedDelta);
-        evidence.fact("REPEATABLE READ — 두 번째 읽기 - 첫 번째 읽기", repeatableReadDelta);
+        evidence.fact("DB 製品", databaseProduct());
+        evidence.fact("READ COMMITTED — 2 回目の読み取り - 1 回目の読み取り", readCommittedDelta);
+        evidence.fact("REPEATABLE READ — 2 回目の読み取り - 1 回目の読み取り", repeatableReadDelta);
 
-        evidence.expect("READ COMMITTED 에서는 재읽기 값이 달라진다(non-repeatable read)", readCommittedDelta != 0);
-        evidence.expect("REPEATABLE READ 에서는 스냅샷이 유지된다", repeatableReadDelta == 0);
+        evidence.expect("READ COMMITTED では再読み取りの値が変わる(non-repeatable read)", readCommittedDelta != 0);
+        evidence.expect("REPEATABLE READ ではスナップショットが維持される", repeatableReadDelta == 0);
 
         jdbc.execute("DROP TABLE IF EXISTS iso_demo");
 
-        evidence.note("이 랩의 DB 는 PostgreSQL 16 이다. PostgreSQL 의 REPEATABLE READ 는 트랜잭션 첫 문장 시점의 "
-                + "스냅샷을 끝까지 유지하는 방식(스냅샷 격리)이라 팬텀 리드까지 함께 막힌다 — "
-                + "gap lock 으로 막는 MySQL InnoDB 와는 메커니즘이 다르므로 '표준 표'를 그대로 외워 말하면 안 된다.");
-        evidence.note("면접에서 표 암기보다 중요한 것은 '내가 쓰는 DB 의 기본 격리 수준이 무엇인지' 다 — "
-                + "PostgreSQL/Oracle 은 READ COMMITTED, MySQL InnoDB 는 REPEATABLE READ 가 기본이다.");
-        evidence.note("MySQL InnoDB 와의 비교가 필요하면 compose.yaml 에 MySQL 서비스를 추가하고 "
-                + "DB_URL 만 바꿔 같은 케이스를 돌리면 된다.");
+        evidence.note("このラボの DB は PostgreSQL 16 だ。PostgreSQL の REPEATABLE READ はトランザクション最初の文の時点の "
+                + "スナップショットを最後まで維持する方式(スナップショット分離)なので、ファントムリードまで一緒に防がれる — "
+                + "gap lock で防ぐ MySQL InnoDB とは仕組みが違うので、「標準の表」をそのまま暗記して答えてはいけない。");
+        evidence.note("面接で表の暗記より大事なのは「自分が使う DB の既定の分離レベルが何か」だ — "
+                + "PostgreSQL/Oracle は READ COMMITTED、MySQL InnoDB は REPEATABLE READ が既定だ。");
+        evidence.note("MySQL InnoDB との比較が必要なら compose.yaml に MySQL サービスを追加し、"
+                + "DB_URL だけ変えて同じケースを実行すればよい。");
     }
 
     private int readTwiceWhileUpdated(int isolationLevel) throws Exception {

@@ -24,7 +24,7 @@ public class VerificationRunner {
 
     public VerificationResult runOne(String id) {
         return registry.find(id)
-                .orElseThrow(() -> new IllegalArgumentException("알 수 없는 케이스 id: " + id))
+                .orElseThrow(() -> new IllegalArgumentException("不明なケース id: " + id))
                 .execute();
     }
 }

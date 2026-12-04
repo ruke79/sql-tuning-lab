@@ -7,7 +7,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.util.List;
 import java.util.Map;
 
-/** OLTP 튜닝 관찰 지표 조회 (buffer hit / HOT update / checkpoint / index bloat). */
+/** OLTP チューニングの観察指標を照会 (buffer hit / HOT update / checkpoint / index bloat). */
 public class PgMonitor {
 
     private static final Logger log = LoggerFactory.getLogger(PgMonitor.class);
@@ -26,14 +26,14 @@ public class PgMonitor {
                 FROM pg_stat_database WHERE datname = current_database()
                 """);
 
-        section("HOT update ratio per table (fillfactor 튜닝 효과)", """
+        section("HOT update ratio per table (fillfactor チューニングの効果)", """
                 SELECT relname, n_tup_upd, n_tup_hot_upd,
                        round(n_tup_hot_upd * 100.0 / nullif(n_tup_upd, 0), 2) AS hot_pct,
                        n_dead_tup, last_autovacuum
                 FROM pg_stat_user_tables ORDER BY n_tup_upd DESC
                 """);
 
-        section("Checkpoint / bgwriter (WAL flush 압력, PG16 기준)", """
+        section("Checkpoint / bgwriter (WAL flush 圧力, PG16 基準)", """
                 SELECT checkpoints_timed, checkpoints_req,
                        checkpoint_write_time, checkpoint_sync_time,
                        buffers_checkpoint, buffers_clean, buffers_backend
@@ -55,7 +55,7 @@ public class PgMonitor {
                 ORDER BY total_exec_time DESC LIMIT 10
                 """);
 
-        section("Lock waits (실행 중 다른 세션에서 조회해야 잡힘)", """
+        section("Lock waits (実行中に別セッションから照会しないと捕まらない)", """
                 SELECT pid, wait_event_type, wait_event, state, left(query, 60) AS query
                 FROM pg_stat_activity
                 WHERE wait_event_type IS NOT NULL AND pid <> pg_backend_pid()

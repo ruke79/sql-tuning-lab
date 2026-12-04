@@ -1,5 +1,5 @@
--- Q6: Forecasting Revenue Change (단일 테이블 범위 스캔)
--- 튜닝 포인트: l_shipdate 인덱스 vs Seq Scan 손익분기, BRIN 인덱스 실험에 적합
+-- Q6: Forecasting Revenue Change (単一テーブルの範囲スキャン)
+-- チューニングポイント: l_shipdate インデックス vs Seq Scan の損益分岐、BRIN インデックス実験に適する
 select
     sum(l_extendedprice * l_discount) as revenue
 from lineitem

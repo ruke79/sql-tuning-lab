@@ -6,10 +6,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Hibernate 가 실제로 발행한 SQL 문자열을 잡아 두는 인스펙터.
- * JPA-06 에서 "컬렉션 fetch join + 페이징" 의 SQL 에 limit 절이 없다는 것을 증명하는 데 쓴다.
+ * Hibernate が実際に発行した SQL 文字列を捕まえておくインスペクタ。
+ * JPA-06 で「コレクション fetch join + ページング」の SQL に limit 句がないことを証明するのに使う。
  *
- * <p>start() 를 호출한 스레드에서만 수집하므로 평소에는 아무 비용도 남기지 않는다.
+ * <p>start() を呼んだスレッドでのみ収集するので、普段はコストを一切残さない。
  */
 public class CapturingStatementInspector implements StatementInspector {
 

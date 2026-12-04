@@ -1,16 +1,16 @@
-// 검증 랩 (problem-solving 레포에서 이식한 51케이스).
+// 検証ラボ (problem-solving リポジトリから移植した 51 ケース)。
 //   spring 7 · jpa 7 · concurrency 5 · jvm 7 · db 25
 //
-// 원본 verify-labs 에서 이 다섯 분류만 가져왔으므로 의존성도 그만큼만 필요하다 —
-// security/graphql/redis/wiremock/otel 은 다른 분류(sec·api·obs·res)의 것이라 뺐다.
+// 元の verify-labs からこの 5 分類だけを持ってきたので、依存関係もその分だけでよい —
+// security/graphql/redis/wiremock/otel は別分類(sec·api·obs·res)のものなので外した。
 //
-// 실행:
-//   ./gradlew :verify-lab:test                          # 51건 전부
-//   ./gradlew :verify-lab:test -Dverify.only=DB-14      # 하나만
-//   ./gradlew :verify-lab:test -Dverify.only=jpa        # 분류 전체
-//   ./gradlew :verify-lab:bootRun                       # 웹으로: POST /verify/run
+// 実行:
+//   ./gradlew :verify-lab:test                          # 51 件すべて
+//   ./gradlew :verify-lab:test -Dverify.only=DB-14      # 1 件だけ
+//   ./gradlew :verify-lab:test -Dverify.only=jpa        # 分類全体
+//   ./gradlew :verify-lab:bootRun                       # Web から: POST /verify/run
 //
-// 선행 조건: PostgreSQL 16 에 verifylab DB (scripts/verify/setup-verifylab.sh)
+// 前提条件: PostgreSQL 16 に verifylab DB (scripts/verify/setup-verifylab.sh)
 plugins {
     id 'org.springframework.boot'
 }
@@ -23,12 +23,12 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-aspectj'
     implementation 'org.springframework.boot:spring-boot-starter-cache'
 
-    // db 분류 25건은 PostgreSQL 16 실물에서 돈다
+    // db 分類の 25 件は実物の PostgreSQL 16 で動く
     runtimeOnly 'org.postgresql:postgresql'
 }
 
 tasks.named('test') {
-    // 케이스를 골라 돌리는 스위치 (원본 그대로).
+    // ケースを選んで実行するスイッチ (元のまま)。
     String only = System.getProperty('verify.only')
     if (only) {
         systemProperty 'verify.only', only
@@ -37,10 +37,10 @@ tasks.named('test') {
 
     testLogging {
         events 'passed', 'skipped', 'failed'
-        // 골라 돌릴 때만 판정 근거를 콘솔에 보여 준다 (전건이면 수천 줄이 된다)
+        // 選んで実行したときだけ判定根拠をコンソールに出す (全件だと数千行になる)
         showStandardStreams = (only as boolean)
     }
 
-    // sql-tuning-lab 은 도커 포트 자동감지가 없다 — 로컬 PG 를 기본으로 쓰고
-    // 다른 인스턴스는 DB_URL/DB_PORT/REPLICA_PORT 환경변수로 지정한다.
+    // sql-tuning-lab には Docker ポートの自動検出がない — ローカル PG を既定とし、
+    // 他のインスタンスは環境変数 DB_URL/DB_PORT/REPLICA_PORT で指定する。
 }

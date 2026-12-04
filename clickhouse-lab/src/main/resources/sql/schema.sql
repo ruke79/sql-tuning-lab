@@ -1,9 +1,9 @@
--- GitHub Archive 이벤트 로그 - ClickHouse MergeTree
--- 단일 대용량 이벤트 테이블 (Columnar OLAP)
+-- GitHub Archive イベントログ - ClickHouse MergeTree
+-- 単一の大容量イベントテーブル (Columnar OLAP)
 --
--- 튜닝 핵심:
---   ORDER BY (= Primary Key) 절이 데이터 정렬/스킵 인덱스를 결정한다.
---   schema-orderby-variant.sql 과 비교하여 같은 쿼리의 read granule 수 차이를 관찰할 것.
+-- チューニングの核心:
+--   ORDER BY (= Primary Key) 句がデータの並び/スキップインデックスを決める。
+--   schema-orderby-variant.sql と比較し、同じクエリの read granule 数の違いを観察すること。
 
 CREATE DATABASE IF NOT EXISTS gharchive;
 
@@ -16,8 +16,8 @@ CREATE TABLE gharchive.github_events (
     repo_name    String,
     created_at   DateTime,
     action       LowCardinality(String),
-    number       UInt32 DEFAULT 0,          -- issue/PR 번호
-    title        String DEFAULT '',          -- issue/PR 제목
+    number       UInt32 DEFAULT 0,          -- issue/PR 番号
+    title        String DEFAULT '',          -- issue/PR タイトル
     language     LowCardinality(String) DEFAULT '',
     ref          String DEFAULT '',
     ref_type     LowCardinality(String) DEFAULT '',

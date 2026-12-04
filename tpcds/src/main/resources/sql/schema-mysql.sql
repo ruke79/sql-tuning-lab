@@ -1,6 +1,6 @@
--- TPC-DS 스노우플레이크 스키마 핵심 서브셋 (store_sales 채널, 9 테이블) - MySQL (InnoDB)
--- 전체 24+ 테이블 공식 DDL은 tpcds-kit(tools/tpcds.sql) 참고.
--- 인덱스는 index 명령(sql/indexes-postgres.sql)으로 추가한다.
+-- TPC-DS スノーフレークスキーマの主要サブセット (store_sales チャネル, 9 テーブル) - MySQL (InnoDB)
+-- 全 24+ テーブルの公式 DDL は tpcds-kit(tools/tpcds.sql) を参照。
+-- インデックスは index コマンド(sql/indexes-postgres.sql)で追加する。
 
 DROP TABLE IF EXISTS store_sales;
 DROP TABLE IF EXISTS promotion;

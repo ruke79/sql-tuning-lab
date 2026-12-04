@@ -12,10 +12,10 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * 쿼리 실행 전에 필요한 테이블이 준비되었는지 확인한다.
+ * クエリ実行前に必要なテーブルが準備できているか確認する。
  *
- * 준비가 안 된 상태에서 쿼리를 던지면 JDBC 스택 트레이스만 잔뜩 나와
- * "무엇을 먼저 해야 하는지"가 묻혀버린다. 그래서 미리 확인하고 할 일을 알려준다.
+ * 準備ができていない状態でクエリを投げると JDBC のスタックトレースばかりが大量に出て
+ * 「何を先にやるべきか」が埋もれてしまう。そこで事前に確認し、やるべきことを知らせる。
  */
 public final class SchemaCheck {
 
@@ -23,7 +23,7 @@ public final class SchemaCheck {
 
     private SchemaCheck() {}
 
-    /** 존재하지 않는 테이블 목록을 돌려준다. 확인이 불가능하면 빈 목록. */
+    /** 存在しないテーブルの一覧を返す。確認できなければ空リスト。 */
     public static List<String> missingTables(JdbcTemplate jdbc, Dialect dialect,
                                              Collection<String> expected) {
         String sql = switch (dialect) {
@@ -35,7 +35,7 @@ public final class SchemaCheck {
                     SELECT table_name FROM information_schema.tables
                     WHERE table_schema = database()
                     """;
-            case CLICKHOUSE -> null;   // 별도 데이터베이스 구조라 생략
+            case CLICKHOUSE -> null;   // データベース構造が別なので省略
         };
         if (sql == null) {
             return List.of();
@@ -44,13 +44,13 @@ public final class SchemaCheck {
         try {
             present = jdbc.query(sql, (rs, i) -> rs.getString(1));
         } catch (Exception e) {
-            log.debug("스키마 확인 실패(무시하고 진행): {}", e.getMessage());
+            log.debug("スキーマ確認に失敗(無視して続行): {}", e.getMessage());
             return List.of();
         }
         if (present == null) {
-            return List.of();   // 확인 불가 → 막지 않는다
+            return List.of();   // 確認不可 → ブロックしない
         }
-        // DBMS/드라이버마다 테이블명 대소문자가 다르게 올 수 있으므로 비교 시점에 정규화한다
+        // DBMS/ドライバによってテーブル名の大文字小文字が異なって返ることがあるため、比較時に正規化する
         Set<String> presentLower = new HashSet<>();
         for (String p : present) {
             if (p != null) {
@@ -67,10 +67,10 @@ public final class SchemaCheck {
     }
 
     /**
-     * ClickHouse 전용 준비 확인. 데이터베이스/테이블 구조가 달라 별도로 다룬다.
+     * ClickHouse 専用の準備確認。データベース/テーブル構造が異なるため別に扱う。
      *
-     * @param database 예: "gharchive"
-     * @param table    예: "github_events"
+     * @param database 例: "gharchive"
+     * @param table    例: "github_events"
      */
     public static boolean clickhouseReady(JdbcTemplate jdbc, String database, String table) {
         Long exists;
@@ -79,14 +79,14 @@ public final class SchemaCheck {
                     "SELECT count() FROM system.tables WHERE database = '" + database
                             + "' AND name = '" + table + "'", Long.class);
         } catch (Exception e) {
-            log.debug("스키마 확인 실패(무시하고 진행): {}", e.getMessage());
+            log.debug("スキーマ確認に失敗(無視して続行): {}", e.getMessage());
             return true;
         }
         if (exists == null || exists == 0) {
             log.error("");
-            log.error("{}.{} 테이블이 없습니다.", database, table);
+            log.error("{}.{} テーブルがありません。", database, table);
             log.error("");
-            log.error("먼저 아래를 실행하세요:");
+            log.error("先に以下を実行してください:");
             log.error("  ./gradlew :clickhouse-lab:bootRun --args=\"schema\"");
             log.error("  ./gradlew :clickhouse-lab:bootRun --args=\"load --from=2024-01-01 --to=2024-01-01 --hours=0-5\"");
             log.error("");
@@ -96,33 +96,33 @@ public final class SchemaCheck {
             Long rows = jdbc.queryForObject("SELECT count() FROM " + database + "." + table, Long.class);
             if (rows == null || rows == 0) {
                 log.error("");
-                log.error("{}.{} 이 비어 있습니다. 데이터를 먼저 적재하세요:", database, table);
+                log.error("{}.{} が空です。先にデータをロードしてください:", database, table);
                 log.error("  ./gradlew :clickhouse-lab:bootRun --args=\"load --from=2024-01-01 --to=2024-01-01 --hours=0-5\"");
                 log.error("");
                 return false;
             }
-            log.info("준비 확인: {}.{} {} 행", database, table, rows);
+            log.info("準備確認: {}.{} {} 行", database, table, rows);
         } catch (Exception e) {
-            log.warn("행수 확인 실패: {}", e.getMessage());
+            log.warn("行数の確認に失敗: {}", e.getMessage());
         }
         return true;
     }
 
     /**
-     * 준비 상태를 점검하고, 문제가 있으면 무엇을 해야 하는지 출력한 뒤 false 를 돌려준다.
+     * 準備状態を点検し、問題があれば何をすべきかを出力したうえで false を返す。
      *
-     * @param module    gradle 모듈명 (예: "tpch", "tpcds")
-     * @param db        --db 값 (예: "postgres")
-     * @param factTable 비었는지 확인할 대표 테이블 (예: "lineitem")
+     * @param module    gradle モジュール名 (例: "tpch", "tpcds")
+     * @param db        --db の値 (例: "postgres")
+     * @param factTable 空かどうかを確認する代表テーブル (例: "lineitem")
      */
     public static boolean ready(JdbcTemplate jdbc, Dialect dialect, Collection<String> expected,
                                 String module, String db, String factTable) {
         List<String> missing = missingTables(jdbc, dialect, expected);
         if (!missing.isEmpty()) {
             log.error("");
-            log.error("테이블이 없습니다: {}", String.join(", ", missing));
+            log.error("テーブルがありません: {}", String.join(", ", missing));
             log.error("");
-            log.error("먼저 아래를 순서대로 실행하세요:");
+            log.error("先に以下を順番に実行してください:");
             log.error("  ./gradlew :{}:bootRun --args=\"generate\"", module);
             log.error("  ./gradlew :{}:bootRun --args=\"schema --db={}\"", module, db);
             log.error("  ./gradlew :{}:bootRun --args=\"load   --db={}\"", module, db);
@@ -134,15 +134,15 @@ public final class SchemaCheck {
             Long rows = jdbc.queryForObject("SELECT count(*) FROM " + factTable, Long.class);
             if (rows == null || rows == 0) {
                 log.error("");
-                log.error("{} 테이블이 비어 있습니다. 데이터를 먼저 적재하세요:", factTable);
+                log.error("{} テーブルが空です。先にデータをロードしてください:", factTable);
                 log.error("  ./gradlew :{}:bootRun --args=\"generate\"", module);
                 log.error("  ./gradlew :{}:bootRun --args=\"load --db={}\"", module, db);
                 log.error("");
                 return false;
             }
-            log.info("준비 확인: {} {} 행", factTable, rows);
+            log.info("準備確認: {} {} 行", factTable, rows);
         } catch (Exception e) {
-            log.warn("{} 행수 확인 실패: {}", factTable, e.getMessage());
+            log.warn("{} 行数の確認に失敗: {}", factTable, e.getMessage());
         }
         return true;
     }

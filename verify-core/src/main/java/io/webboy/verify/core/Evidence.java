@@ -8,13 +8,13 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * 검증 케이스가 실행 중에 수집한 "증거" 묶음.
+ * 検証ケースが実行中に収集した「証拠」の束。
  *
- * <p>사용 규칙:
+ * <p>使用ルール:
  * <ul>
- *   <li>{@code fact(...)}        — 판정에 영향을 주지 않는 관측값. 문서에 그대로 실린다.</li>
- *   <li>{@code expect(...)}      — 반드시 성립해야 하는 명제. 하나라도 깨지면 REFUTED.</li>
- *   <li>{@code expectFlaky(...)} — 타이밍/JIT/GC 의존 명제. 깨져도 REFUTED 가 아니라 INCONCLUSIVE.</li>
+ *   <li>{@code fact(...)}        — 判定に影響しない観測値。ドキュメントにそのまま載る。</li>
+ *   <li>{@code expect(...)}      — 必ず成立すべき命題。1つでも崩れれば REFUTED。</li>
+ *   <li>{@code expectFlaky(...)} — タイミング/JIT/GC 依存の命題。崩れても REFUTED ではなく INCONCLUSIVE。</li>
  * </ul>
  */
 public final class Evidence {
@@ -46,12 +46,12 @@ public final class Evidence {
     }
 
     public Evidence expectEquals(String description, Object expected, Object actual) {
-        return expect(description + " [기대=" + expected + " / 실제=" + actual + "]",
+        return expect(description + " [期待=" + expected + " / 実際=" + actual + "]",
                 Objects.equals(String.valueOf(expected), String.valueOf(actual)));
     }
 
     public Evidence expectEqualsFlaky(String description, Object expected, Object actual) {
-        return expectFlaky(description + " [기대=" + expected + " / 실제=" + actual + "]",
+        return expectFlaky(description + " [期待=" + expected + " / 実際=" + actual + "]",
                 Objects.equals(String.valueOf(expected), String.valueOf(actual)));
     }
 

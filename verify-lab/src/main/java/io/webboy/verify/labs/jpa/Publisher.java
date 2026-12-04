@@ -12,7 +12,7 @@ import org.hibernate.annotations.BatchSize;
 import java.util.ArrayList;
 import java.util.List;
 
-/** {@code @BatchSize} 효과 측정용. Author 와 구조는 같고 배치 힌트만 다르다. */
+/** {@code @BatchSize} の効果測定用。Author と構造は同じで、バッチヒントだけが異なる。 */
 @Entity
 public class Publisher {
 

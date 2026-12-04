@@ -13,15 +13,15 @@ import java.time.LocalDate;
 import java.util.Random;
 
 /**
- * TPC-DS 스타일 샘플 데이터 생성기 (store_sales 채널 9개 테이블).
+ * TPC-DS スタイルのサンプルデータ生成器 (store_sales チャネル 9 テーブル)。
  *
- * 공식 dsdgen 과 동일한 컬럼 배치의 '|' 구분 .dat 파일을 만들지만 분포는 근사치다.
- * 실행계획/Star Join/윈도우 함수 튜닝 실습용이며, 공식 데이터가 필요하면
- * scripts/tpcds/gen-official-dsdgen.sh 를 사용한다.
+ * 公式 dsdgen と同じカラム配置の '|' 区切り .dat ファイルを作るが、分布は近似である。
+ * 実行計画/Star Join/ウィンドウ関数チューニングの演習用であり、公式データが必要なら
+ * scripts/tpcds/gen-official-dsdgen.sh を使う。
  *
- * --sales 파라미터가 store_sales 행수를 결정한다.
- *   sales=1_000_000    : 빠른 실습용 (~200MB)
- *   sales=100_000_000  : 1억 건 (RAW 약 40GB, 공식 dsdgen -scale 100 권장)
+ * --sales パラメータが store_sales の行数を決める。
+ *   sales=1_000_000    : 手早い演習用 (~200MB)
+ *   sales=100_000_000  : 1億件 (RAW 約 40GB、公式 dsdgen -scale 100 推奨)
  */
 public class TpcdsDataGenerator {
 
@@ -89,7 +89,7 @@ public class TpcdsDataGenerator {
         try (BufferedWriter w = open("date_dim.dat")) {
             for (int i = 0; i < days; i++) {
                 LocalDate d = CAL_START.plusDays(i);
-                int sk = 2450815 + i;   // 공식 dsdgen과 유사한 sk 대역
+                int sk = 2450815 + i;   // 公式 dsdgen に近い sk の帯域
                 int qoy = (d.getMonthValue() - 1) / 3 + 1;
                 boolean weekend = d.getDayOfWeek().getValue() >= 6;
                 row(w, sk,
@@ -284,9 +284,9 @@ public class TpcdsDataGenerator {
                 long addrSk = 1 + rnd.nextLong(addresses);
                 int storeSk = 1 + rnd.nextInt(stores);
 
-                // store_sales PK = (ss_item_sk, ss_ticket_number) 이므로
-                // 한 영수증 안에서 같은 상품이 두 번 나오면 안 된다 (공식 dsdgen과 동일한 제약).
-                // 충돌 시 선형 탐사로 다음 item_sk를 잡는다 (itemsInTicket <= 8 << items 이므로 항상 종료).
+                // store_sales PK = (ss_item_sk, ss_ticket_number) なので
+                // 1枚のレシート内で同じ商品が 2回出てはならない (公式 dsdgen と同じ制約)。
+                // 衝突時は線形探査で次の item_sk を取る (itemsInTicket <= 8 << items なので必ず終了する)。
                 java.util.Set<Long> itemsInThisTicket = new java.util.HashSet<>();
 
                 for (int i = 0; i < itemsInTicket && written < sales; i++) {

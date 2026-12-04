@@ -1,7 +1,7 @@
-# scripts/pg-osc 공용 — 컨테이너 접속 헬퍼.
+# scripts/pg-osc 共通 — コンテナ接続ヘルパー。
 #
-# docker exec 로 붙는다(호스트에 psql 클라이언트가 없어도 된다 — 컨테이너 안의
-# psql 클라이언트를 쓴다).
+# docker exec で接続する(ホストに psql クライアントが無くてもよい — コンテナ内の
+# psql クライアントを使う)。
 set -uo pipefail
 
 PGPASS="${PGPASS:-postgres}"
@@ -9,33 +9,33 @@ PGPASS="${PGPASS:-postgres}"
 P()  { docker exec -u postgres pg-primary  psql -U postgres -d pgosctest -v ON_ERROR_STOP=1 -Atq -c "$1" 2>&1; }
 R1() { docker exec -u postgres pg-replica1 psql -U postgres -d pgosctest -v ON_ERROR_STOP=1 -Atq -c "$1" 2>&1; }
 R2() { docker exec -u postgres pg-replica2 psql -U postgres -d pgosctest -v ON_ERROR_STOP=1 -Atq -c "$1" 2>&1; }
-# postgres 기본 db 에 붙는 버전(DB 가 아직 없을 때 CREATE DATABASE 등에 쓴다).
+# postgres デフォルト db に接続する版(DB がまだ無いとき CREATE DATABASE などに使う)。
 PD() { docker exec -u postgres pg-primary  psql -U postgres -d postgres   -v ON_ERROR_STOP=1 -Atq -c "$1" 2>&1; }
 
 pg_ip() { docker inspect -f '{{(index .NetworkSettings.Networks "'"$PG_NET"'").IPAddress}}' "$1"; }
 
-# MySQL 판(wait_container_ready)과 같은 이유 — "ready to accept connections" 가
-# 로그에 찍히는 것과 실제 접속되는 것 사이에 찰나의 간극이 있을 수 있다. 로그
-# 문구가 아니라 진짜 SELECT 1 이 성공하는 것을 기다린다.
+# MySQL 版(wait_container_ready)と同じ理由 — "ready to accept connections" が
+# ログに出ることと実際に接続できることの間には一瞬のずれがありうる。ログの
+# 文言ではなく、本物の SELECT 1 が成功するのを待つ。
 wait_container_ready() {
   local c="$1" i
   for i in $(seq 1 60); do
     [ "$(docker logs "$c" 2>&1 | grep -c 'database system is ready to accept connections')" -ge 1 ] && break
     sleep 1
   done
-  # ⚠️ mysql-osc 에서 실측으로 겪었다 — 멈춘 컨테이너를 재기동할 때 대량의
-  # 데이터(10M행)면 복구(WAL replay)에 30초보다 더 걸릴 수 있다. 재시도를
-  # 넉넉히 늘린다(최대 4분).
+  # ⚠️ mysql-osc で実測で経験した — 止めたコンテナを再起動するとき、大量の
+  # データ(10M 行)だと復旧(WAL replay)に 30 秒以上かかりうる。リトライを
+  # 多めに増やす(最大 4 分)。
   for i in $(seq 1 240); do
     docker exec -u postgres "$c" psql -U postgres -d postgres -tAc "SELECT 1" >/dev/null 2>&1 && return 0
     sleep 1
   done
-  echo "  [중단] $c 가 로그엔 ready 인데 실제 접속이 4분 안에 안 된다 — docker logs $c 로 확인하라." >&2
+  echo "  [中断] $c はログ上 ready なのに、4 分以内に実際の接続ができない — docker logs $c で確認せよ。" >&2
   return 1
 }
 
-# 복제가 **실제로** 따라잡았는지 — WAL receive/replay LSN 이 primary 의 현재
-# LSN 과 같아질 때까지 기다린다(MySQL 판의 Seconds_Behind_Source=0 과 같은 역할).
+# レプリケーションが**実際に**追いついたか — WAL の receive/replay LSN が primary の現在の
+# LSN と等しくなるまで待つ(MySQL 版の Seconds_Behind_Source=0 と同じ役割)。
 wait_replica_caught_up() {
   local who="$1" fn="$2" i primary_lsn replica_lsn
   for i in $(seq 1 60); do
@@ -46,6 +46,6 @@ wait_replica_caught_up() {
     fi
     sleep 1
   done
-  echo "  [경고] $who 복제가 60초 안에 따라잡지 못했다(primary=$primary_lsn replica=$replica_lsn)." >&2
+  echo "  [警告] $who のレプリケーションが 60 秒以内に追いつかなかった(primary=$primary_lsn replica=$replica_lsn)。" >&2
   return 1
 }

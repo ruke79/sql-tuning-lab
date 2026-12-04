@@ -6,10 +6,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * Q125 — 이벤트 소싱에서 "현재 상태를 안다"는 것의 비용.
+ * Q125 — イベントソーシングで「現在の状態を知る」ことのコスト。
  *
- * <p>집계의 현재 상태를 알려면 이론상 그 집계의 모든 이벤트를 처음부터 재생해야 한다.
- * 이벤트가 쌓일수록 재생 비용은 <b>선형으로</b> 늘고, 스냅샷은 그 선을 끊는다.
+ * <p>集約の現在の状態を知るには、理論上その集約のすべてのイベントを最初から再生しなければならない。
+ * イベントが積もるほど再生コストは<b>線形に</b>増え、スナップショットはその線を断ち切る。
  */
 @Component
 public class EventSourcingSnapshotCase extends VerificationCase {
@@ -35,17 +35,17 @@ public class EventSourcingSnapshotCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "이벤트 소싱과 CQRS 를 도입할 때 주의할 점은 무엇입니까?";
+        return "イベントソーシングと CQRS を導入するときの注意点は何ですか?";
     }
 
     @Override
     public String claim() {
-        return "이벤트 소싱은 현재 상태를 얻기 위해 이벤트를 전부 재생해야 하므로 이벤트가 쌓일수록 조회 비용이 선형으로 늘어난다. 스냅샷을 주기적으로 남기면 그 이후 이벤트만 재생하면 되므로 비용이 일정하게 유지된다";
+        return "イベントソーシングは現在の状態を得るためにイベントをすべて再生しなければならないので、イベントが積もるほど取得コストが線形に増える。スナップショットを定期的に残せば、それ以降のイベントだけを再生すればよいので、コストが一定に保たれる";
     }
 
     @Override
     public boolean nondeterministic() {
-        return true;   // 시간 측정이 섞인다
+        return true;   // 時間測定が混ざる
     }
 
     @Override
@@ -62,7 +62,7 @@ public class EventSourcingSnapshotCase extends VerificationCase {
         long fullMicros = timed(() -> replay(0));
         int fullState = replay(0);
 
-        // 스냅샷: 마지막 스냅샷 지점까지의 상태를 미리 계산해 둔다
+        // スナップショット: 最後のスナップショット地点までの状態をあらかじめ計算しておく
         long snapshotSeq = jdbc.queryForObject(
                 "SELECT max(seq) FROM (SELECT seq FROM es_events WHERE aggregate_id = 1 ORDER BY seq "
                         + "LIMIT " + (EVENTS - SNAPSHOT_EVERY) + ") s", Long.class);
@@ -72,29 +72,29 @@ public class EventSourcingSnapshotCase extends VerificationCase {
         long snapshotMicros = timed(() -> replayFromSnapshot());
         int snapshotState = replayFromSnapshot();
 
-        evidence.fact("이벤트 수 / 스냅샷 주기", EVENTS + " / " + SNAPSHOT_EVERY);
-        evidence.fact("[전량 재생] 읽은 이벤트 수", fullReplayed);
-        evidence.fact("[전량 재생] 소요(us)", fullMicros);
-        evidence.fact("[전량 재생] 복원한 상태", fullState);
-        evidence.fact("[스냅샷 + 델타] 읽은 이벤트 수", deltaReplayed);
-        evidence.fact("[스냅샷 + 델타] 소요(us)", snapshotMicros);
-        evidence.fact("[스냅샷 + 델타] 복원한 상태", snapshotState);
+        evidence.fact("イベント数 / スナップショット周期", EVENTS + " / " + SNAPSHOT_EVERY);
+        evidence.fact("[全量再生] 読んだイベント数", fullReplayed);
+        evidence.fact("[全量再生] 所要時間(us)", fullMicros);
+        evidence.fact("[全量再生] 復元した状態", fullState);
+        evidence.fact("[スナップショット + 差分] 読んだイベント数", deltaReplayed);
+        evidence.fact("[スナップショット + 差分] 所要時間(us)", snapshotMicros);
+        evidence.fact("[スナップショット + 差分] 復元した状態", snapshotState);
 
-        evidence.expectEquals("두 방식의 복원 결과는 같아야 한다", fullState, snapshotState);
-        evidence.expectEquals("스냅샷을 쓰면 스냅샷 이후 이벤트만 읽는다", (long) SNAPSHOT_EVERY, deltaReplayed);
-        evidence.expect("읽는 이벤트 수가 한 자릿수 배 이상 줄어든다", deltaReplayed * 10 <= fullReplayed);
-        evidence.fact("전량 재생 / 스냅샷 배수",
-                snapshotMicros == 0 ? "측정 불가" : String.format("%.1f배", (double) fullMicros / snapshotMicros));
-        // `<=` 로 두면 둘 다 0 이어도 통과한다. 마이크로초로 재고 여유를 요구한다(실측 약 2.6배).
-        evidence.expectFlaky("재생 시간이 1.5배 이상 줄어든다", snapshotMicros * 3 < fullMicros * 2);
+        evidence.expectEquals("2 つの方式の復元結果は同じでなければならない", fullState, snapshotState);
+        evidence.expectEquals("スナップショットを使うと、スナップショット以降のイベントだけを読む", (long) SNAPSHOT_EVERY, deltaReplayed);
+        evidence.expect("読むイベント数が 1 桁以上減る", deltaReplayed * 10 <= fullReplayed);
+        evidence.fact("全量再生 / スナップショットの倍率",
+                snapshotMicros == 0 ? "測定不可" : String.format("%.1f倍", (double) fullMicros / snapshotMicros));
+        // `<=` にすると両方 0 でも通ってしまう。マイクロ秒で測り、余裕を要求する(実測で約 2.6 倍)。
+        evidence.expectFlaky("再生時間が 1.5 倍以上短くなる", snapshotMicros * 3 < fullMicros * 2);
 
         jdbc.execute("DROP TABLE IF EXISTS es_events");
         jdbc.execute("DROP TABLE IF EXISTS es_snapshots");
 
-        evidence.note("스냅샷 주기는 '재생 비용'과 '스냅샷 저장·관리 비용'의 절충이다. 너무 촘촘하면 스냅샷 자체가 부담이고, 너무 성기면 재생이 다시 길어진다.");
-        evidence.note("더 큰 함정은 이벤트 스키마의 진화다. 한 번 저장한 이벤트는 불변인데 요건이 바뀌면 과거 수백만 건이 옛 형식으로 남는다 — 읽는 쪽이 신·구를 모두 이해하도록 버저닝해야 한다(KAFKA-07 의 호환성 규칙과 같은 문제다).");
-        evidence.note("CQRS 와 짝을 이루면 조회는 읽기 모델에서 하므로 재생 비용이 조회 경로에서 빠진다. 대신 읽기 모델이 결과적 일관성이 되어 '방금 쓴 것이 안 보이는' 문제가 생긴다(DB-24).");
-        evidence.note("이 패턴의 복잡성은 초기 구축이 아니라 시간이 지나 요건이 바뀔 때 드러난다 — 도입 판단에서 그 점을 먼저 말해야 한다.");
+        evidence.note("スナップショット周期は「再生コスト」と「スナップショットの保存・管理コスト」の折衷だ。細かすぎるとスナップショット自体が負担になり、粗すぎると再生がまた長くなる。");
+        evidence.note("より大きな落とし穴はイベントスキーマの進化だ。一度保存したイベントは不変なのに、要件が変わると過去の数百万件が古い形式のまま残る — 読む側が新旧の両方を理解できるようにバージョニングしなければならない(KAFKA-07 の互換性ルールと同じ問題だ)。");
+        evidence.note("CQRS と組み合わせると取得は読み取りモデルから行うので、再生コストが取得経路から外れる。その代わり読み取りモデルが結果整合になり、「書いたばかりのものが見えない」問題が生じる(DB-24)。");
+        evidence.note("このパターンの複雑さは初期構築ではなく、時間が経って要件が変わるときに表れる — 導入判断ではその点を先に言うべきだ。");
     }
 
     private int replay(long fromSeq) {

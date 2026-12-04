@@ -1,6 +1,6 @@
-# scripts/mysql-index 공용 — 중단(Ctrl-C) 시 Docker 리소스를 치우는 안전망.
-# mysql-osc/_docker-trap.inc 와 같은 사상(§9 참조) — 에러 없이 남는 오염이
-# 제일 나쁘다. 컨테이너 1개뿐이라 훨씬 단순하다.
+# scripts/mysql-index 共通 — 中断(Ctrl-C)時に Docker リソースを片付ける安全網。
+# mysql-osc/_docker-trap.inc と同じ考え方(§9 参照) — エラーなく残る汚染が
+# 最も悪い。コンテナが 1 個だけなのでずっと単純である。
 LAB_DONE=0
 IDX_CONTAINERS="idx-mysql"
 
@@ -9,8 +9,8 @@ idx_container_count() {
 }
 
 idx_cleanup() {
-  # `-v` 로 익명 볼륨까지 같이 지운다 — mysql-osc 에서 반복 재구성 중 29GB 를
-  # 고아 볼륨으로 날린 전례가 있다(§9 참조).
+  # `-v` で匿名ボリュームまで一緒に消す — mysql-osc で再構成を繰り返す中、29GB を
+  # 孤児ボリュームとして失った前例がある(§9 参照)。
   for c in $IDX_CONTAINERS; do docker rm -fv "$c" >/dev/null 2>&1; done
 }
 
@@ -20,10 +20,10 @@ on_abort() {
   [ "${n:-0}" = "0" ] && return 0
   echo
   if [ "${KEEP:-0}" = "1" ]; then
-    echo "  [중단] KEEP=1 이므로 컨테이너를 남긴다 — 다음 실행이 재사용한다."
+    echo "  [中断] KEEP=1 なのでコンテナを残す — 次回の実行が再利用する。"
     return 0
   fi
-  echo "  [중단] Docker 리소스부터 치운다."
+  echo "  [中断] まず Docker リソースを片付ける。"
   idx_cleanup
 }
 

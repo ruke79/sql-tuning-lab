@@ -1,14 +1,14 @@
-# scripts/mysql-index 공용 — 컨테이너 접속 헬퍼. mysql-osc/lib.sh 와 같은 패턴,
-# 단일 컨테이너(복제 없음)라 P() 하나뿐이다 — 이 실험은 인덱스 생성 자체의
-# 블로킹을 보는 거라 replica lag 쓰로틀 비교가 필요 없다.
+# scripts/mysql-index 共通 — コンテナ接続ヘルパー。mysql-osc/lib.sh と同じパターンで、
+# 単一コンテナ(レプリケーションなし)なので P() 1 つだけ — この実験はインデックス作成そのものの
+# ブロッキングを見るものなので、replica lag スロットルの比較は要らない。
 set -uo pipefail
 
 MYROOT_PW="${MYROOT_PW:-root}"
 
 P() { docker exec idx-mysql mysql -uroot -p"$MYROOT_PW" -e "$1" 2>&1 | grep -v '^mysql: \[Warning\]'; }
 
-# mysql-osc/lib.sh 의 "ready for connections 두 번 + 진짜 SELECT 1" 교훈을 그대로
-# 가져온다(§9 mysql-osc 참조) — 로그 문구만 보고 접속 가능하다고 믿으면 안 된다.
+# mysql-osc/lib.sh の「ready for connections 2 回 + 本物の SELECT 1」の教訓をそのまま
+# 持ち込む(§9 mysql-osc 参照) — ログの文言だけ見て接続可能だと信じてはいけない。
 wait_container_ready() {
   local c="$1" i
   for i in $(seq 1 60); do
@@ -19,6 +19,6 @@ wait_container_ready() {
     docker exec "$c" mysql -uroot -p"$MYROOT_PW" -e "SELECT 1" >/dev/null 2>&1 && return 0
     sleep 1
   done
-  echo "  [중단] $c 가 로그엔 ready 인데 실제 접속이 4분 안에 안 된다 — docker logs $c 로 확인하라." >&2
+  echo "  [中断] $c はログ上 ready なのに、4 分以内に実際の接続ができない — docker logs $c で確認せよ。" >&2
   return 1
 }

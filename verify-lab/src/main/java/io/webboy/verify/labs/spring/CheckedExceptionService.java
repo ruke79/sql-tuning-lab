@@ -14,14 +14,14 @@ public class CheckedExceptionService {
         this.notes = notes;
     }
 
-    /** 기본 규칙: RuntimeException/Error 만 롤백. checked 예외는 커밋된다. */
+    /** 既定ルール: RuntimeException/Error のみロールバック。checked 例外はコミットされる。 */
     @Transactional
     public void writeThenThrowChecked(String text) throws Exception {
         notes.save(new Note(text));
         throw new Exception("checked exception");
     }
 
-    /** rollbackFor 로 checked 예외까지 롤백 대상에 포함시킨다. */
+    /** rollbackFor で checked 例外もロールバック対象に含める。 */
     @Transactional(rollbackFor = Exception.class)
     public void writeThenThrowCheckedWithRollbackFor(String text) throws Exception {
         notes.save(new Note(text));

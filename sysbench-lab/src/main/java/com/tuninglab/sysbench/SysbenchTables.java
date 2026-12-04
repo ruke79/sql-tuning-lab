@@ -10,7 +10,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.LongStream;
 
 /**
- * sysbench oltp_* 와 동일한 구조의 테이블(sbtest1..N)을 생성/적재한다.
+ * sysbench oltp_* と同じ構造のテーブル(sbtest1..N)を作成/ロードする。
  *
  *   CREATE TABLE sbtest{n} (
  *     id  BIGINT NOT NULL AUTO_INCREMENT,
@@ -20,7 +20,7 @@ import java.util.stream.LongStream;
  *     PRIMARY KEY (id), KEY k_{n} (k)
  *   )
  *
- * 1억 건 구성: --tables=10 --table-size=10000000 (RAW 약 24GB)
+ * 1億件構成: --tables=10 --table-size=10000000 (RAW 約 24GB)
  */
 public class SysbenchTables {
 
@@ -75,7 +75,7 @@ public class SysbenchTables {
         }
     }
 
-    /** sysbench 스타일 '###########-###########-...' 숫자 문자열 */
+    /** sysbench スタイルの '###########-###########-...' 数字文字列 */
     private String randomString(ThreadLocalRandom rnd, int len) {
         StringBuilder sb = new StringBuilder(len);
         for (int i = 0; i < len; i++) {

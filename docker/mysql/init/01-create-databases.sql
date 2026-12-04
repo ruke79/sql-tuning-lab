@@ -1,4 +1,4 @@
--- 벤치마크별 데이터베이스 분리
+-- ベンチマークごとにデータベースを分ける
 CREATE DATABASE IF NOT EXISTS tpch CHARACTER SET utf8mb4;
 CREATE DATABASE IF NOT EXISTS tpcds CHARACTER SET utf8mb4;
 CREATE DATABASE IF NOT EXISTS sysbench_lab CHARACTER SET utf8mb4;
@@ -6,16 +6,16 @@ CREATE DATABASE IF NOT EXISTS sysbench_lab CHARACTER SET utf8mb4;
 GRANT ALL PRIVILEGES ON tpch.* TO 'tuner'@'%';
 GRANT ALL PRIVILEGES ON tpcds.* TO 'tuner'@'%';
 GRANT ALL PRIVILEGES ON sysbench_lab.* TO 'tuner'@'%';
--- performance_schema 조회 권한 (락 모니터링용)
+-- performance_schema の参照権限 (ロック監視用)
 GRANT SELECT, PROCESS ON *.* TO 'tuner'@'%';
 
--- 위의 DB 한정 권한으로는 부족하다. scripts/tpch|tpcds/mt-tenant-isolation-mysql.sh 는
--- mt_n0..24 / mt_s1..12 라는 **새 데이터베이스**와 계정 mt_app 을 만들었다 지운다 —
--- 그 권한이 없으면 준비 단계에서 죽는다(실제로 그렇게 막혔다). 실습용 로컬 컨테이너다.
+-- 上の DB 限定権限では足りない。scripts/tpch|tpcds/mt-tenant-isolation-mysql.sh は
+-- mt_n0..24 / mt_s1..12 という**新しいデータベース**とアカウント mt_app を作っては消す —
+-- その権限が無いと準備段階で落ちる(実際にそれで詰まった)。実習用のローカルコンテナである。
 GRANT ALL PRIVILEGES ON *.* TO 'tuner'@'%' WITH GRANT OPTION;
--- SET GLOBAL(§M-7 의 redo·내구성 조절)은 동적 권한이라 ALL PRIVILEGES 에 안 들어간다.
+-- SET GLOBAL(§M-7 の redo・耐久性の調整)は動的権限なので ALL PRIVILEGES に含まれない。
 GRANT SYSTEM_VARIABLES_ADMIN ON *.* TO 'tuner'@'%';
 
--- 주의: 이 파일은 **볼륨이 비어 있는 첫 기동에만** 돈다. 이미 만들어진 mysqldata 볼륨에는
--- 소급 적용되지 않는다 — 그 경우 ./scripts/restore-lab.sh --mysql 이 같은 일을 한다.
+-- 注意: このファイルは**ボリュームが空の初回起動時にだけ**実行される。既に作られた mysqldata ボリュームには
+-- 遡って適用されない — その場合は ./scripts/restore-lab.sh --mysql が同じことをする。
 FLUSH PRIVILEGES;

@@ -7,7 +7,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.util.List;
 import java.util.Map;
 
-/** InnoDB Buffer Pool / Redo / Lock 경합 관찰 지표. */
+/** InnoDB Buffer Pool / Redo / Lock 競合の観察指標。 */
 public class InnodbMonitor {
 
     private static final Logger log = LoggerFactory.getLogger(InnodbMonitor.class);
@@ -36,7 +36,7 @@ public class InnodbMonitor {
                    'Innodb_row_lock_current_waits')
                 """);
 
-        section("Current lock waits (부하 실행 중 별도 셸에서 monitor 실행 시 관찰)", """
+        section("Current lock waits (負荷実行中に別シェルで monitor を実行すると観察できる)", """
                 SELECT r.trx_id AS waiting_trx, r.trx_mysql_thread_id AS waiting_thread,
                        LEFT(r.trx_query, 60) AS waiting_query,
                        b.trx_id AS blocking_trx, b.trx_mysql_thread_id AS blocking_thread,

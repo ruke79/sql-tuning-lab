@@ -19,10 +19,10 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Q42 · Q45 — 컨슈머 랙은 "도착률 − 처리율"의 적분이다.
+ * Q42 · Q45 — コンシューマーラグは「到着率 − 処理率」の積分である。
  *
- * <p>{@code MSA-03} 은 이 관계를 수식으로 모사한다. 여기서는 실제 브로커에 쌓아 두고
- * {@code Admin} 으로 랙을 조회한다 — 운영에서 스케일 트리거로 쓰는 바로 그 지표다.
+ * <p>{@code MSA-03} はこの関係を数式で模擬する。ここでは実際のブローカーに溜めておき
+ * {@code Admin} でラグを照会する — 運用でスケールのトリガーに使うまさにその指標である。
  */
 @Component
 public class ConsumerLagCase extends VerificationCase {
@@ -50,12 +50,12 @@ public class ConsumerLagCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "트래픽 급증을 Kafka 로 흡수한다고 했는데, 무엇을 보고 대응합니까?";
+        return "トラフィック急増を Kafka で吸収すると言いましたが、何を見て対応しますか？";
     }
 
     @Override
     public String claim() {
-        return "큐는 순간 피크를 평준화할 뿐이고, 처리율이 도착률에 못 미치면 컨슈머 랙이 그만큼 쌓인다. 랙은 브로커에 물어보면 정확히 나오므로 오토스케일 트리거로 쓸 수 있고, 처리율이 따라잡으면 0으로 돌아온다";
+        return "キューは瞬間的なピークを平準化するだけで、処理率が到着率に届かなければその分コンシューマーラグが溜まる。ラグはブローカーに問い合わせれば正確に出るのでオートスケールのトリガーに使え、処理率が追いつけば 0 に戻る";
     }
 
     @Override
@@ -81,24 +81,24 @@ public class ConsumerLagCase extends VerificationCase {
         int consumedRest = consumeAndCommit(TOTAL);
         long lagAfterFullConsume = lag();
 
-        evidence.fact("발행 건수", TOTAL);
-        evidence.fact("발행 직후 랙", lagAfterProduce);
-        evidence.fact("일부(" + consumedFirst + "건) 처리 후 랙", lagAfterPartialConsume);
-        evidence.fact("나머지(" + consumedRest + "건) 처리 후 랙", lagAfterFullConsume);
+        evidence.fact("発行件数", TOTAL);
+        evidence.fact("発行直後のラグ", lagAfterProduce);
+        evidence.fact("一部(" + consumedFirst + "件)処理後のラグ", lagAfterPartialConsume);
+        evidence.fact("残り(" + consumedRest + "件)処理後のラグ", lagAfterFullConsume);
 
-        evidence.expectEquals("아무도 소비하지 않으면 랙은 발행 건수 그대로다", TOTAL, lagAfterProduce);
-        evidence.expectEquals("처리한 만큼만 랙이 줄어든다",
+        evidence.expectEquals("誰も消費しなければラグは発行件数のままである", TOTAL, lagAfterProduce);
+        evidence.expectEquals("処理した分だけラグが減る",
                 (long) (TOTAL - consumedFirst), lagAfterPartialConsume);
-        evidence.expectEquals("처리율이 따라잡으면 랙은 0이 된다", 0L, lagAfterFullConsume);
+        evidence.expectEquals("処理率が追いつけばラグは 0 になる", 0L, lagAfterFullConsume);
 
         brokers.deleteTopic(TOPIC);
 
-        evidence.note("랙은 '지금 몇 건 밀렸는가'이지 '얼마나 늦었는가'가 아니다. 처리 시간이 긴 컨슈머라면 랙 100건이 10분 지연일 수도 있으므로, 스케일 임계치는 건수가 아니라 '랙 ÷ 처리율 = 예상 지연'으로 잡는 편이 정확하다.");
-        evidence.note("컨슈머를 늘려도 파티션 수를 넘으면 노는 컨슈머가 생긴다 — 오토스케일 상한은 파티션 수다(KAFKA-05).");
-        evidence.note("도착률이 처리율을 '지속적으로' 넘으면 랙은 무한히 증가한다. 큐는 시간을 벌어줄 뿐이라 앞단 레이트 리밋이 함께 필요하다는 것이 MSA-03 의 결론과 같다.");
+        evidence.note("ラグは「今何件滞留しているか」であって「どれだけ遅れているか」ではない。処理時間の長いコンシューマーならラグ 100件が 10分の遅延のこともあるので、スケールの閾値は件数ではなく「ラグ ÷ 処理率 = 予想遅延」で設定する方が正確である。");
+        evidence.note("コンシューマーを増やしてもパーティション数を超えると遊ぶコンシューマーが出る — オートスケールの上限はパーティション数である(KAFKA-05)。");
+        evidence.note("到着率が処理率を「継続的に」上回ればラグは無限に増える。キューは時間を稼ぐだけなので前段のレートリミットも併せて必要だという点は、MSA-03 の結論と同じである。");
     }
 
-    /** 브로커가 알고 있는 랙 = (파티션 끝 오프셋) − (그룹이 커밋한 오프셋). */
+    /** ブローカーが把握しているラグ = (パーティション末尾オフセット) − (グループがコミットしたオフセット)。 */
     private long lag() throws Exception {
         TopicPartition partition = new TopicPartition(TOPIC, 0);
         try (Admin admin = brokers.admin()) {
@@ -115,10 +115,10 @@ public class ConsumerLagCase extends VerificationCase {
     }
 
     /**
-     * 정확히 max 건까지만 처리하고 커밋한다.
+     * ちょうど max 件までだけ処理してコミットする。
      *
-     * <p>커밋은 폴 단위로만 할 수 있으므로 {@code max.poll.records} 를 작게 고정해
-     * "센 건수"와 "커밋한 오프셋"이 어긋나지 않게 한다 — 그래야 랙 숫자를 그대로 믿을 수 있다.
+     * <p>コミットは poll 単位でしかできないので {@code max.poll.records} を小さく固定し
+     * 「数えた件数」と「コミットしたオフセット」がずれないようにする — そうしてこそラグの数字をそのまま信頼できる。
      */
     private int consumeAndCommit(int max) {
         int consumed = 0;
@@ -134,7 +134,7 @@ public class ConsumerLagCase extends VerificationCase {
                     continue;
                 }
                 if (consumed + records.count() > max) {
-                    break;   // 예산을 넘는 배치는 손대지 않는다(커밋 단위가 폴 단위이므로)
+                    break;   // 予算を超えるバッチには手を付けない(コミット単位が poll 単位なので)
                 }
                 emptyPolls = 0;
                 for (ConsumerRecord<String, String> ignored : records) {

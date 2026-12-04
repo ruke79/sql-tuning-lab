@@ -1,5 +1,5 @@
--- TPC-DS Q19 계열: 6-way 눈꽃송이 조인 + 비등가 조건
--- 튜닝 포인트: customer → customer_address 스노우플레이크 경로, substr 비교(인덱스 불가)
+-- TPC-DS Q19 系: 6-way スノーフレーク結合 + 非等価条件
+-- チューニングポイント: customer → customer_address のスノーフレーク経路、substr 比較(インデックス不可)
 select
     i_brand_id brand_id,
     i_brand brand,

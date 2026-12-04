@@ -14,8 +14,8 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * classpath:queries/*.sql 을 찾아 벤치마크 실행 + 실행계획 수집을 한 번에 처리한다.
- * 각 벤치마크 모듈이 공유하는 공통 CLI 백엔드.
+ * classpath:queries/*.sql を探し、ベンチマーク実行 + 実行計画の収集を一度に処理する。
+ * 各ベンチマークモジュールが共有する共通 CLI バックエンド。
  */
 public class QueryResourceRunner {
 
@@ -44,7 +44,7 @@ public class QueryResourceRunner {
         }
     }
 
-    /** query 이름(확장자 제외)이 일치하는 것만, null이면 전체 실행 */
+    /** query 名(拡張子を除く)が一致するものだけ、null なら全部実行 */
     public void runAll(String onlyQuery, int warmup, int iterations, boolean explain) {
         QueryBenchmark benchmark = new QueryBenchmark(jdbc);
         ExplainService explainService = new ExplainService(jdbc, dialect);
@@ -52,18 +52,18 @@ public class QueryResourceRunner {
 
         List<Resource> queries = listQueries();
 
-        // --query 에 없는 이름을 주면 예전에는 아무것도 실행하지 않고 조용히 끝났다
-        // ("SUMMARY (POSTGRES, 0 queries)" 만 INFO 로 찍혀 눈에 띄지 않는다).
-        // 모듈마다 쿼리 이름이 다르므로(tpch=q03, tpcds=q03_brand_by_year) 오타가 잦은 지점이고,
-        // 돌지도 않은 것을 돌았다고 착각하게 만든다. 그래서 여기서 걸러 목록을 보여준다.
+        // --query に存在しない名前を渡すと、以前は何も実行せずに静かに終わっていた
+        // ("SUMMARY (POSTGRES, 0 queries)" だけが INFO で出て目立たない)。
+        // モジュールごとにクエリ名が異なるので(tpch=q03, tpcds=q03_brand_by_year)タイプミスが多い箇所であり、
+        // 実行されてもいないものを実行したと勘違いさせる。そこでここで弾いて一覧を見せる。
         if (onlyQuery != null) {
             boolean known = queries.stream().anyMatch(r -> onlyQuery.equalsIgnoreCase(baseName(r)));
             if (!known) {
                 String available = queries.stream().map(this::baseName).sorted()
                         .collect(java.util.stream.Collectors.joining(", "));
                 throw new IllegalArgumentException(
-                        "이런 쿼리가 없다: '" + onlyQuery + "'\n  사용 가능: "
-                        + (available.isEmpty() ? "(없음)" : available));
+                        "そのようなクエリはない: '" + onlyQuery + "'\n  使用可能: "
+                        + (available.isEmpty() ? "(なし)" : available));
             }
         }
 

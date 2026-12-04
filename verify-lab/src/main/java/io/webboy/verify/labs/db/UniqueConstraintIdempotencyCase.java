@@ -18,12 +18,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Q61 · Q100 — 멱등성의 근거를 애플리케이션 메모리가 아니라 DB 제약으로 옮긴다.
+ * Q61 · Q100 — 冪等性の根拠をアプリケーションのメモリではなく DB 制約に移す。
  *
- * <p>{@code RES-01} 은 같은 명제를 {@code ConcurrentHashMap} 으로 검증한다. 그것은
- * <b>단일 프로세스 안에서만</b> 유효한 보장이라 {@code docs/02-정직한-고지.md} §5 에 한계로 적어 두었다.
- * PostgreSQL 이 들어오면서 그 한계를 실제로 메울 수 있게 됐다 — 서로 다른 커넥션 20개가
- * 동시에 같은 멱등 키로 들어와도 유니크 제약이 정확히 1건만 통과시킨다.
+ * <p>{@code RES-01} は同じ命題を {@code ConcurrentHashMap} で検証する。それは
+ * <b>単一プロセス内でのみ</b>有効な保証なので、原本リポジトリの「正直な告知」文書({@code docs/02-*.md})§5 に限界として記した。
+ * PostgreSQL が入ったことで、その限界を実際に埋められるようになった — 異なるコネクション 20 本が
+ * 同時に同じ冪等キーで入ってきても、ユニーク制約がちょうど 1 件だけを通す。
  */
 @Component
 public class UniqueConstraintIdempotencyCase extends VerificationCase {
@@ -50,12 +50,12 @@ public class UniqueConstraintIdempotencyCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "재시도로 같은 요청이 여러 번 들어와도 결제가 한 번만 되게 하려면 어떻게 합니까?";
+        return "リトライで同じリクエストが何度も来ても、決済が 1 回だけ行われるようにするにはどうしますか?";
     }
 
     @Override
     public String claim() {
-        return "멱등 키에 유니크 제약을 걸면 인스턴스가 여러 대여도 부수효과는 정확히 1회다 — 조회 후 삽입(check-then-act)은 동시성에서 새고, 23505 를 '이미 처리됨'으로 해석하는 것이 정석이다";
+        return "冪等キーにユニーク制約をかければ、インスタンスが複数台でも副作用はちょうど 1 回である — 照会してから挿入(check-then-act)は並行実行で漏れ、23505 を「処理済み」と解釈するのが定石だ";
     }
 
     @Override
@@ -63,25 +63,25 @@ public class UniqueConstraintIdempotencyCase extends VerificationCase {
         Result withConstraint = attemptAll(true);
         Result withoutConstraint = attemptAll(false);
 
-        evidence.fact("동시 재시도 수", CONCURRENT_RETRIES);
-        evidence.fact("[유니크 제약 있음] 성공한 삽입 수", withConstraint.inserted);
-        evidence.fact("[유니크 제약 있음] 중복으로 거절된 수", withConstraint.duplicates);
-        evidence.fact("[유니크 제약 있음] 거절 SQLState", withConstraint.error);
-        evidence.fact("[유니크 제약 있음] 실제 결제 실행 횟수", withConstraint.sideEffects);
-        evidence.fact("[제약 없이 조회 후 삽입] 실제 결제 실행 횟수", withoutConstraint.sideEffects);
+        evidence.fact("同時リトライ数", CONCURRENT_RETRIES);
+        evidence.fact("[ユニーク制約あり] 成功した挿入数", withConstraint.inserted);
+        evidence.fact("[ユニーク制約あり] 重複で拒否された数", withConstraint.duplicates);
+        evidence.fact("[ユニーク制約あり] 拒否 SQLState", withConstraint.error);
+        evidence.fact("[ユニーク制約あり] 実際の決済実行回数", withConstraint.sideEffects);
+        evidence.fact("[制約なしで照会後に挿入] 実際の決済実行回数", withoutConstraint.sideEffects);
 
-        evidence.expectEquals("유니크 제약이 있으면 부수효과는 정확히 1회다", 1, withConstraint.sideEffects);
-        evidence.expectEquals("나머지 재시도는 전부 중복으로 거절된다",
+        evidence.expectEquals("ユニーク制約があれば副作用はちょうど 1 回である", 1, withConstraint.sideEffects);
+        evidence.expectEquals("残りのリトライはすべて重複として拒否される",
                 CONCURRENT_RETRIES - 1, withConstraint.duplicates);
-        evidence.expect("중복 거절은 unique_violation(23505)이다", withConstraint.error.contains("23505"));
-        evidence.expect("제약 없이 '조회 후 삽입' 하면 중복 실행이 발생한다", withoutConstraint.sideEffects > 1);
+        evidence.expect("重複拒否は unique_violation(23505)である", withConstraint.error.contains("23505"));
+        evidence.expect("制約なしで「照会後に挿入」すると重複実行が発生する", withoutConstraint.sideEffects > 1);
 
         jdbc.execute("DROP TABLE IF EXISTS idem_demo");
 
-        evidence.note("RES-01 은 같은 명제를 단일 JVM 의 ConcurrentHashMap 으로 검증한다. 인스턴스가 늘면 그 보장은 사라지지만, 이 케이스의 유니크 제약은 인스턴스 수와 무관하게 성립한다 — 분산 환경에서 믿을 것은 DB 제약이나 Redis SET NX 다.");
-        evidence.note("23505 를 '오류'로 처리해 500 을 내면 클라이언트가 다시 재시도한다. '이미 처리된 요청'으로 해석해 최초 결과를 그대로 돌려주는 것이 멱등 API 의 계약이다.");
-        evidence.note("INSERT ... ON CONFLICT DO NOTHING 으로 예외 없이 같은 효과를 낼 수 있다. 다만 '내가 넣은 것인지 남이 넣은 것인지'를 RETURNING 으로 구분해야 응답을 만들 수 있다.");
-        evidence.note("멱등 키 행은 무한히 쌓이므로 보존 기간을 정해 파티션(DB-08)이나 배치로 지운다.");
+        evidence.note("RES-01 は同じ命題を単一 JVM の ConcurrentHashMap で検証する。インスタンスが増えるとその保証は消えるが、このケースのユニーク制約はインスタンス数に関係なく成立する — 分散環境で信頼できるのは DB 制約か Redis SET NX だ。");
+        evidence.note("23505 を「エラー」として扱って 500 を返すと、クライアントがまたリトライする。「処理済みのリクエスト」と解釈して最初の結果をそのまま返すのが冪等 API の契約である。");
+        evidence.note("INSERT ... ON CONFLICT DO NOTHING で例外なしに同じ効果を出せる。ただし「自分が入れたのか他者が入れたのか」を RETURNING で区別しないとレスポンスを作れない。");
+        evidence.note("冪等キーの行は際限なく溜まるので、保持期間を決めてパーティション(DB-08)やバッチで削除する。");
     }
 
     private Result attemptAll(boolean withUniqueConstraint) throws Exception {
@@ -123,7 +123,7 @@ public class UniqueConstraintIdempotencyCase extends VerificationCase {
         return new Result(inserted.get(), duplicates.get(), rows == null ? -1 : rows.intValue(), error);
     }
 
-    /** 정석: 삽입을 먼저 시도하고, 유니크 위반이면 '이미 처리됨'으로 해석한다. */
+    /** 定石: まず挿入を試み、ユニーク違反なら「処理済み」と解釈する。 */
     private void claimByConstraint(Connection connection, AtomicInteger inserted,
                                    AtomicInteger duplicates, List<String> errors) throws SQLException {
         try (var ps = connection.prepareStatement("INSERT INTO idem_demo (idempotency_key) VALUES ('order-42')")) {
@@ -139,7 +139,7 @@ public class UniqueConstraintIdempotencyCase extends VerificationCase {
         }
     }
 
-    /** 흔한 실수: 있는지 보고 없으면 넣는다. 두 문장 사이에 다른 트랜잭션이 끼어든다. */
+    /** よくある誤り: あるか確認して、なければ入れる。2 つの文の間に別のトランザクションが割り込む。 */
     private void claimByCheckThenAct(Connection connection, AtomicInteger inserted) throws SQLException {
         try (var ps = connection.prepareStatement("SELECT count(*) FROM idem_demo WHERE idempotency_key = 'order-42'");
              var rs = ps.executeQuery()) {
@@ -154,6 +154,6 @@ public class UniqueConstraintIdempotencyCase extends VerificationCase {
         }
     }
 
-    /** 삽입에 성공한 횟수 = 실제 결제가 실행된 횟수. */
+    /** 挿入に成功した回数 = 実際に決済が実行された回数。 */
     private record Result(int inserted, int duplicates, int sideEffects, String error) {}
 }

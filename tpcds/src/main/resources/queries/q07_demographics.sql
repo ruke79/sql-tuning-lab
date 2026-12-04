@@ -1,5 +1,5 @@
--- TPC-DS Q7 계열: 눈꽃송이 조인 (fact 1 + dim 4)
--- 튜닝 포인트: customer_demographics 대형 차원 조인, OR 조건 필터
+-- TPC-DS Q7 系: スノーフレーク結合 (fact 1 + dim 4)
+-- チューニングポイント: customer_demographics の大型ディメンション結合、OR 条件のフィルタ
 select
     i_item_id,
     avg(ss_quantity) agg1,

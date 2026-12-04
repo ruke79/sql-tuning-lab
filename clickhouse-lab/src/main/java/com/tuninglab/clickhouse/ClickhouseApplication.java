@@ -20,9 +20,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.time.LocalDate;
 
 /**
- * GitHub Archive (ClickHouse Columnar OLAP) 튜닝 실습 CLI.
+ * GitHub Archive (ClickHouse Columnar OLAP) チューニング演習 CLI.
  *
- * 사용 예)
+ * 使用例)
  *   ./gradlew :clickhouse-lab:bootRun --args="schema"
  *   ./gradlew :clickhouse-lab:bootRun --args="load --from=2024-01-01 --to=2024-01-01 --hours=0-5"
  *   ./gradlew :clickhouse-lab:bootRun --args="run  --explain=true"
@@ -31,8 +31,8 @@ import java.time.LocalDate;
  *   ./gradlew :clickhouse-lab:bootRun --args="experiment --name=orderby"
  *   ./gradlew :clickhouse-lab:bootRun --args="compare-compression"
  *
- * 1억 건: 약 30일치 로드 (--from=2024-01-01 --to=2024-01-30 --hours=0-23)
- * 30억 건+: ClickHouse 공식 github_events s3 데이터셋 사용 (scripts/clickhouse 참고)
+ * 1億件: 約 30日分をロード (--from=2024-01-01 --to=2024-01-30 --hours=0-23)
+ * 30億件+: ClickHouse 公式 github_events s3 データセットを使用 (scripts/clickhouse 参照)
  */
 @SpringBootApplication(exclude = DataSourceAutoConfiguration.class)
 public class ClickhouseApplication implements CommandLineRunner {
@@ -92,20 +92,20 @@ public class ClickhouseApplication implements CommandLineRunner {
                     };
                     new SqlScriptRunner(jdbc).run(new ClassPathResource(script));
                     if (name.equals("orderby")) {
-                        log.info("적재: INSERT INTO gharchive.github_events_by_time SELECT * FROM gharchive.github_events");
+                        log.info("ロード: INSERT INTO gharchive.github_events_by_time SELECT * FROM gharchive.github_events");
                         jdbc.execute("INSERT INTO gharchive.github_events_by_time SELECT * FROM gharchive.github_events");
                     }
-                    log.info("experiment '{}' 준비 완료", name);
+                    log.info("experiment '{}' 準備完了", name);
                 }
                 case "compare-compression" -> new CompressionReport(jdbc).report();
                 default -> log.info("""
 
                         Commands:
-                          schema                                        gharchive.github_events 테이블 생성
-                          load  --from=2024-01-01 --to=2024-01-02 --hours=0-23   GH Archive 다운로드+적재
-                          run   [--query=q01_top_starred_repos] [--explain=true]  분석 쿼리 벤치마크
-                          experiment --name=compression|mv|orderby      비교 실험용 테이블 준비
-                          compare-compression                           LZ4/ZSTD 압축률+스캔 시간 비교
+                          schema                                        gharchive.github_events テーブル作成
+                          load  --from=2024-01-01 --to=2024-01-02 --hours=0-23   GH Archive ダウンロード+ロード
+                          run   [--query=q01_top_starred_repos] [--explain=true]  分析クエリのベンチマーク
+                          experiment --name=compression|mv|orderby      比較実験用テーブルの準備
+                          compare-compression                           LZ4/ZSTD 圧縮率+スキャン時間の比較
                         """);
             }
         }

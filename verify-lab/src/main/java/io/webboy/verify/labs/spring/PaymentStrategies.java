@@ -2,7 +2,7 @@ package io.webboy.verify.labs.spring;
 
 import org.springframework.stereotype.Component;
 
-/** Q96 — 결제 수단을 추가할 때 기존 분기 로직을 건드리지 않는다는 것을 보이기 위한 구현체들. */
+/** Q96 — 決済手段を追加するとき既存の分岐ロジックに手を入れないことを示すための実装群。 */
 public final class PaymentStrategies {
 
     private PaymentStrategies() {
@@ -24,7 +24,7 @@ public final class PaymentStrategies {
         }
     }
 
-    /** "나중에 추가된 신규 수단" 역할. 라우터 코드는 이 클래스의 존재를 모른다. */
+    /** 「後から追加された新規手段」の役。ルーターのコードはこのクラスの存在を知らない。 */
     @Component("BANK_TRANSFER")
     public static class BankTransfer implements PaymentStrategy {
         @Override

@@ -6,7 +6,7 @@ pluginManagement {
 }
 
 plugins {
-    // 툴체인 JDK(21/25) 자동 다운로드
+    // ツールチェーン JDK(21/25) の自動ダウンロード
     id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
 }
 

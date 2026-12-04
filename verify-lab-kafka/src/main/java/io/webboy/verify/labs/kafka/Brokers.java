@@ -20,16 +20,16 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 케이스들이 공유하는 브로커 접속 도구.
+ * ケース間で共有するブローカー接続ツール。
  *
- * <p>브로커 가용성 확인, 토픽 생성·삭제, 기본 설정의 프로듀서·컨슈머 생성만 담당한다.
- * <b>검증 대상이 되는 설정</b>(멱등성, 트랜잭션, 격리 수준 등)은 여기서 정하지 않고
- * 각 케이스가 직접 지정한다 — 그래야 무엇을 검증하는지가 케이스 안에서 다 보인다.
+ * <p>ブローカーの可用性確認、トピックの作成・削除、デフォルト設定のプロデューサー・コンシューマー生成だけを担当する。
+ * <b>検証対象となる設定</b>(冪等性、トランザクション、分離レベルなど)はここでは決めず
+ * 各ケースが直接指定する — そうしてこそ何を検証しているかがケースの中で全部見える。
  */
 @Component
 public class Brokers {
 
-    /** 이 JVM 실행을 다른 실행과 구분하는 접미사 — {@link #groupId(String)} 참고. */
+    /** この JVM 実行を他の実行と区別するサフィックス — {@link #groupId(String)} 参照。 */
     private static final String RUN_SUFFIX = "-" + UUID.randomUUID().toString().substring(0, 8);
 
     private final String bootstrapServers;
@@ -42,7 +42,7 @@ public class Brokers {
         return bootstrapServers;
     }
 
-    /** 브로커가 살아 있는지 짧게 확인한다. 없으면 케이스가 INCONCLUSIVE 를 남기고 끝낸다. */
+    /** ブローカーが生きているか短く確認する。いなければケースが INCONCLUSIVE を残して終える。 */
     public boolean available() {
         Map<String, Object> config = new HashMap<>();
         config.put(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
@@ -62,20 +62,20 @@ public class Brokers {
             return "nodeCount=" + cluster.nodes().get(5, TimeUnit.SECONDS).size()
                     + ", clusterId=" + cluster.clusterId().get(5, TimeUnit.SECONDS);
         } catch (Exception e) {
-            return "(확인 실패: " + e.getClass().getSimpleName() + ")";
+            return "(確認失敗: " + e.getClass().getSimpleName() + ")";
         }
     }
 
     public Admin admin() {
         Map<String, Object> config = new HashMap<>();
         config.put(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
-        // default.api.timeout.ms 는 request.timeout.ms 보다 작을 수 없다 — 둘을 함께 지정한다
+        // default.api.timeout.ms は request.timeout.ms より小さくできない — 両方を一緒に指定する
         config.put(AdminClientConfig.REQUEST_TIMEOUT_MS_CONFIG, 10_000);
         config.put(AdminClientConfig.DEFAULT_API_TIMEOUT_MS_CONFIG, 20_000);
         return Admin.create(config);
     }
 
-    /** 이전 실행이 남긴 토픽을 지우고 새로 만든다 — 케이스는 항상 같은 상태에서 출발해야 한다. */
+    /** 以前の実行が残したトピックを消して新しく作る — ケースは常に同じ状態から出発しなければならない。 */
     public void recreateTopic(String topic, int partitions) throws Exception {
         try (Admin admin = admin()) {
             if (admin.listTopics().names().get(15, TimeUnit.SECONDS).contains(topic)) {
@@ -90,7 +90,7 @@ public class Brokers {
         try (Admin admin = admin()) {
             admin.deleteTopics(List.of(topic)).all().get(30, TimeUnit.SECONDS);
         } catch (Exception ignored) {
-            // 뒷정리 실패는 검증 결과에 영향을 주지 않는다
+            // 後片付けの失敗は検証結果に影響しない
         }
     }
 
@@ -113,15 +113,15 @@ public class Brokers {
     }
 
     /**
-     * 케이스가 쓰는 그룹 이름에 이 JVM 실행의 고유 접미사를 붙인다.
+     * ケースが使うグループ名に、この JVM 実行固有のサフィックスを付ける。
      *
-     * <p>붙이지 않으면 <b>같은 브로커를 쓰는 다른 실행의 컨슈머와 같은 그룹에 섞인다.</b>
-     * 실제로 그렇게 해서 {@code KAFKA-05} 가 한 번 REFUTED 로 잘못 판정된 적이 있다 —
-     * 앞선 실행이 아직 살아 있는 상태에서 다음 실행이 시작되자, "컨슈머 1대일 때 모든 파티션을
-     * 혼자 받는다"는 단계에서 남의 컨슈머가 파티션 하나를 가져가 기대 2 / 실제 1 이 됐다.
-     * 답변이 틀린 것이 아니라 관측 환경이 오염된 것이므로, 아예 섞이지 않게 만든다.
+     * <p>付けないと<b>同じブローカーを使う別の実行のコンシューマーと同じグループに混ざる。</b>
+     * 実際にそうなって {@code KAFKA-05} が一度 REFUTED と誤判定されたことがある —
+     * 先の実行がまだ生きている状態で次の実行が始まり、「コンシューマー 1台のときは全パーティションを
+     * 単独で受け取る」段階で他人のコンシューマーがパーティションを 1つ持っていき、期待 2 / 実際 1 になった。
+     * 回答が誤っていたのではなく観測環境が汚染されたのであるから、そもそも混ざらないようにする。
      *
-     * <p>AdminClient 로 같은 그룹을 조회하는 케이스({@code KAFKA-02})는 이 메서드로 실제 이름을 얻어야 한다.
+     * <p>AdminClient で同じグループを照会するケース({@code KAFKA-02})は、このメソッドで実際の名前を得る必要がある。
      */
     public String groupId(String base) {
         return base + RUN_SUFFIX;

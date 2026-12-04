@@ -1,13 +1,13 @@
--- TPC-DS 스노우플레이크 스키마 핵심 서브셋 (store_sales 채널, 9 테이블) - PostgreSQL
--- 전체 24+ 테이블 공식 DDL은 tpcds-kit(tools/tpcds.sql) 참고.
--- 인덱스는 index 명령(sql/indexes-postgres.sql)으로 추가한다.
+-- TPC-DS スノーフレークスキーマの主要サブセット (store_sales チャネル, 9 テーブル) - PostgreSQL
+-- 全 24+ テーブルの公式 DDL は tpcds-kit(tools/tpcds.sql) を参照。
+-- インデックスは index コマンド(sql/indexes-postgres.sql)で追加する。
 
--- CASCADE 를 붙이는 이유: 실습 스크립트가 만든 **매트뷰·뷰가 원본 테이블에 의존한다.**
--- 실제로 t9-preaggregation 이 남긴 mv_q03 때문에 재적재가 통째로 막혔다:
+-- CASCADE を付ける理由: 演習スクリプトが作った **マテビュー・ビューが元テーブルに依存する。**
+-- 実際に t9-preaggregation が残した mv_q03 のせいで再ロードがまるごと止まった:
 --   ERROR: cannot drop table lineitem because other objects depend on it
 --   Detail: materialized view mv_q03 depends on table lineitem
--- 그리고 schema 가 실패한 줄 모르고 load 를 이어 돌리면 '중복 키' 라는 엉뚱한 에러가 난다.
--- 여기서 CASCADE 로 지우는 것은 실습 잔여물이므로 없어져야 맞다.
+-- しかも schema の失敗に気づかず load を続けて回すと「重複キー」という見当違いのエラーが出る。
+-- ここで CASCADE により消えるのは演習の残骸なので、消えるのが正しい。
 DROP TABLE IF EXISTS store_sales CASCADE;
 DROP TABLE IF EXISTS promotion CASCADE;
 DROP TABLE IF EXISTS customer CASCADE;

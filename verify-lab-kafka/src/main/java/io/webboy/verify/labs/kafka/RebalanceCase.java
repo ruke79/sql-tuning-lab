@@ -16,10 +16,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 
 /**
- * Q45 · Q110 — 컨슈머를 늘리면 정말 처리량이 늘어나는가.
+ * Q45 · Q110 — コンシューマーを増やせば本当にスループットが上がるのか。
  *
- * <p>파티션 2개짜리 토픽에 컨슈머를 하나씩 붙여 <b>실제 파티션 재할당</b>을 관측한다.
- * 컨슈머가 파티션 수를 넘으면 어떻게 되는지도 함께 본다 — 오토스케일 상한이 여기서 정해진다.
+ * <p>パーティション 2個のトピックにコンシューマーを 1つずつ付けて<b>実際のパーティション再割り当て</b>を観測する。
+ * コンシューマーがパーティション数を超えるとどうなるかも併せて見る — オートスケールの上限はここで決まる。
  */
 @Component
 public class RebalanceCase extends VerificationCase {
@@ -46,17 +46,17 @@ public class RebalanceCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "컨슈머를 늘리면 처리량이 그만큼 늘어납니까? 오토스케일은 어디까지 유효합니까?";
+        return "コンシューマーを増やせばその分スループットは上がりますか？オートスケールはどこまで有効ですか？";
     }
 
     @Override
     public String claim() {
-        return "한 파티션은 그룹 안에서 컨슈머 하나에만 할당된다. 컨슈머를 늘리면 파티션이 재분배되지만 파티션 수를 넘는 컨슈머는 아무 파티션도 못 받고 논다 — 오토스케일 상한은 파티션 수이며, 합류·이탈 때마다 리밸런스로 처리가 잠시 멈춘다";
+        return "1つのパーティションはグループ内で 1つのコンシューマーにだけ割り当てられる。コンシューマーを増やすとパーティションが再分配されるが、パーティション数を超えるコンシューマーは何のパーティションも受け取れず遊ぶ — オートスケールの上限はパーティション数であり、参加・離脱のたびにリバランスで処理が一時停止する";
     }
 
     @Override
     public boolean nondeterministic() {
-        return true;   // 리밸런스 완료 시점은 브로커 타이밍에 좌우된다
+        return true;   // リバランス完了のタイミングはブローカー次第
     }
 
     @Override
@@ -77,40 +77,40 @@ public class RebalanceCase extends VerificationCase {
             settle(List.of(first));
             Set<TopicPartition> aloneAssignment = Set.copyOf(first.assignment());
 
-            // 두 번째 컨슈머 합류 → 리밸런스.
-            // 리밸런스는 그룹 멤버가 '모두' poll 로 재합류해야 끝나므로 번갈아 poll 해야 한다 —
-            // 한쪽만 돌리면 다른 쪽의 할당이 낡은 채로 보인다.
+            // 2台目のコンシューマー参加 → リバランス。
+            // リバランスはグループメンバーが「全員」poll で再参加して初めて終わるので、交互に poll する必要がある —
+            // 片方だけ回すと、もう片方の割り当てが古いまま見える。
             second.subscribe(List.of(TOPIC));
             settle(List.of(first, second));
             Set<TopicPartition> firstAfterJoin = Set.copyOf(first.assignment());
             Set<TopicPartition> secondAssignment = Set.copyOf(second.assignment());
 
-            // 세 번째 컨슈머 합류 → 파티션이 모자란다
+            // 3台目のコンシューマー参加 → パーティションが足りない
             third.subscribe(List.of(TOPIC));
             settle(List.of(first, second, third));
             Set<TopicPartition> thirdAssignment = Set.copyOf(third.assignment());
 
-            evidence.fact("파티션 수", PARTITIONS);
-            evidence.fact("컨슈머 1대일 때 할당", describe(aloneAssignment));
-            evidence.fact("2대가 된 뒤 consumer-1 할당", describe(firstAfterJoin));
-            evidence.fact("2대가 된 뒤 consumer-2 할당", describe(secondAssignment));
-            evidence.fact("3대째 consumer-3 할당", describe(thirdAssignment));
-            evidence.fact("리밸런스로 회수된 파티션 기록", revoked.isEmpty() ? "(없음)" : String.join(", ", revoked));
+            evidence.fact("パーティション数", PARTITIONS);
+            evidence.fact("コンシューマー 1台のときの割り当て", describe(aloneAssignment));
+            evidence.fact("2台になった後の consumer-1 の割り当て", describe(firstAfterJoin));
+            evidence.fact("2台になった後の consumer-2 の割り当て", describe(secondAssignment));
+            evidence.fact("3台目 consumer-3 の割り当て", describe(thirdAssignment));
+            evidence.fact("リバランスで回収されたパーティションの記録", revoked.isEmpty() ? "(なし)" : String.join(", ", revoked));
 
-            evidence.expectEquals("컨슈머가 1대면 모든 파티션을 혼자 받는다", PARTITIONS, aloneAssignment.size());
-            evidence.expect("컨슈머가 늘면 파티션이 나눠진다",
+            evidence.expectEquals("コンシューマーが 1台なら全パーティションを単独で受け取る", PARTITIONS, aloneAssignment.size());
+            evidence.expect("コンシューマーが増えるとパーティションが分割される",
                     firstAfterJoin.size() + secondAssignment.size() == PARTITIONS
                             && !secondAssignment.isEmpty());
-            evidence.expectEquals("파티션 수를 넘는 컨슈머는 아무것도 받지 못한다", 0, thirdAssignment.size());
-            evidence.expectFlaky("리밸런스 과정에서 기존 컨슈머의 파티션이 한 번 회수된다", !revoked.isEmpty());
+            evidence.expectEquals("パーティション数を超えるコンシューマーは何も受け取れない", 0, thirdAssignment.size());
+            evidence.expectFlaky("リバランスの過程で既存コンシューマーのパーティションが一度回収される", !revoked.isEmpty());
         }
 
         brokers.deleteTopic(TOPIC);
 
-        evidence.note("파티션 수가 처리 병렬성의 상한이다. 컨슈머만 늘리는 오토스케일은 파티션 수에서 멈추므로, 스케일 계획은 파티션 설계와 함께 세워야 한다(KAFKA-02 의 랙 지표와 짝).");
-        evidence.note("리밸런스 동안에는 해당 파티션의 처리가 멈춘다(stop-the-world). 배포로 컨슈머가 순차 재기동되면 그때마다 리밸런스가 일어나므로, 잦은 배포와 짧은 session.timeout.ms 조합은 처리 정지를 자주 만든다.");
-        evidence.note("Kafka 2.4+ 의 협조적 리밸런스(CooperativeStickyAssignor)를 쓰면 전 파티션을 회수했다 재분배하지 않고 필요한 것만 옮긴다 — 기본 전략(RangeAssignor)보다 정지 시간이 짧다.");
-        evidence.note("파티션을 넉넉히 잡으면 스케일 여지가 생기지만, 파티션마다 파일 핸들·메모리·리더 선출 비용이 들고 나중에 줄일 수 없다.");
+        evidence.note("パーティション数が処理並列性の上限である。コンシューマーだけを増やすオートスケールはパーティション数で止まるので、スケール計画はパーティション設計と併せて立てる必要がある(KAFKA-02 のラグ指標と対)。");
+        evidence.note("リバランス中は該当パーティションの処理が止まる(stop-the-world)。デプロイでコンシューマーが順次再起動されるとその都度リバランスが起きるので、頻繁なデプロイと短い session.timeout.ms の組み合わせは処理停止を頻発させる。");
+        evidence.note("Kafka 2.4+ の協調的リバランス(CooperativeStickyAssignor)を使うと、全パーティションを回収して再分配せず必要なものだけを移す — デフォルト戦略(RangeAssignor)より停止時間が短い。");
+        evidence.note("パーティションを多めに取ればスケールの余地が生まれるが、パーティションごとにファイルハンドル・メモリ・リーダー選出のコストがかかり、後から減らすことはできない。");
     }
 
     private ConsumerRebalanceListener listener(List<String> revoked, String name) {
@@ -124,12 +124,12 @@ public class RebalanceCase extends VerificationCase {
 
             @Override
             public void onPartitionsAssigned(Collection<TopicPartition> partitions) {
-                // 관측만 한다
+                // 観測のみ
             }
         };
     }
 
-    /** 그룹 전원을 번갈아 poll 해서 리밸런스가 끝나고 할당이 안정될 때까지 기다린다. */
+    /** グループ全員を交互に poll して、リバランスが終わり割り当てが安定するまで待つ。 */
     private void settle(List<KafkaConsumer<String, String>> consumers) {
         int stableRounds = 0;
         String previous = "";
@@ -147,7 +147,7 @@ public class RebalanceCase extends VerificationCase {
 
     private static String describe(Set<TopicPartition> partitions) {
         if (partitions.isEmpty()) {
-            return "(없음 — 놀고 있음)";
+            return "(なし — 遊んでいる)";
         }
         return partitions.stream()
                 .map(p -> "p" + p.partition())

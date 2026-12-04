@@ -1,4 +1,4 @@
-# scripts/pg-index 공용 — 실험 중단 시 로더/인덱스 잔여물을 치우는 안전망.
+# scripts/pg-index 共通 — 実験中断時にローダー/インデックスの残骸を片付ける安全網。
 EXP_PIDS=""
 exp_kill_bg() {
   [ -z "${EXP_PIDS:-}" ] && return 0
@@ -9,10 +9,10 @@ exp_kill_bg() {
 
 exp_cleanup() {
   exp_kill_bg
-  # ③ 에서 CONCURRENTLY 빌드를 중간에 죽이면 INVALID 인덱스가 남는다 — 그건
-  # 반드시 DROP INDEX CONCURRENTLY 로만 지울 수 있다(평범한 DROP INDEX 도
-  # 되긴 하지만 그러면 다시 ACCESS EXCLUSIVE 를 잡는다. 여기선 구애받지 않고
-  # 그냥 지운다 — 실험 사이 정리일 뿐이다).
+  # ③ で CONCURRENTLY ビルドを途中で殺すと INVALID インデックスが残る — それは
+  # 必ず DROP INDEX CONCURRENTLY でしか消せない(普通の DROP INDEX でも
+  # 消せるが、その場合また ACCESS EXCLUSIVE を取る。ここではそれに構わず
+  # そのまま消す — 実験間の後片付けに過ぎない)。
   P "DROP INDEX IF EXISTS idx_amount;" >/dev/null 2>&1
 }
 

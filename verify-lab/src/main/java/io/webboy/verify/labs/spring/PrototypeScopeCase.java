@@ -25,12 +25,12 @@ public class PrototypeScopeCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "싱글턴 빈에 프로토타입 빈을 주입하면 매번 새 인스턴스가 생깁니까?";
+        return "シングルトン Bean にプロトタイプ Bean を注入すると、毎回新しいインスタンスが生成されますか？";
     }
 
     @Override
     public String claim() {
-        return "생성자 주입은 싱글턴 생성 시점에 한 번만 일어나므로 계속 같은 인스턴스다. 매번 새로 받으려면 ObjectProvider/Lookup 이 필요하다";
+        return "コンストラクタ注入はシングルトン生成時に一度だけ行われるので、ずっと同じインスタンスだ。毎回新しく受け取るには ObjectProvider/Lookup が必要だ";
     }
 
     @Override
@@ -40,12 +40,12 @@ public class PrototypeScopeCase extends VerificationCase {
         long lookup1 = holder.lookupSerial();
         long lookup2 = holder.lookupSerial();
 
-        evidence.fact("주입된 인스턴스 serial (1회차/2회차)", injected1 + " / " + injected2);
-        evidence.fact("ObjectProvider 조회 serial (1회차/2회차)", lookup1 + " / " + lookup2);
+        evidence.fact("注入されたインスタンスの serial (1回目/2回目)", injected1 + " / " + injected2);
+        evidence.fact("ObjectProvider 取得の serial (1回目/2回目)", lookup1 + " / " + lookup2);
 
-        evidence.expect("주입 방식은 항상 같은 인스턴스다", injected1 == injected2);
-        evidence.expect("ObjectProvider 는 호출마다 새 인스턴스를 만든다", lookup1 != lookup2);
+        evidence.expect("注入方式は常に同じインスタンスだ", injected1 == injected2);
+        evidence.expect("ObjectProvider は呼び出しごとに新しいインスタンスを作る", lookup1 != lookup2);
 
-        evidence.note("프로토타입 빈은 컨테이너가 소멸 콜백(@PreDestroy)을 호출하지 않는다 — 자원 정리는 호출자 책임이다.");
+        evidence.note("プロトタイプ Bean はコンテナが破棄コールバック(@PreDestroy)を呼ばない — リソースの後始末は呼び出し側の責任だ。");
     }
 }

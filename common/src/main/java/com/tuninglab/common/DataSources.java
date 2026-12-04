@@ -3,7 +3,7 @@ package com.tuninglab.common;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 
-/** 벤치마크용 HikariCP DataSource 팩토리. */
+/** ベンチマーク用 HikariCP DataSource ファクトリ。 */
 public final class DataSources {
 
     private DataSources() {}

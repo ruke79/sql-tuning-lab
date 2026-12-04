@@ -1,26 +1,26 @@
 package io.webboy.verify.core;
 
 /**
- * 면접 질문 1개 = 검증 케이스 1개.
+ * 面接の質問 1つ = 検証ケース 1つ。
  *
- * <p>이 클래스를 상속한 Spring Bean 을 등록하면 자동으로 레지스트리에 잡힌다.
- * 다른 프로젝트에 이식할 때도 {@code verify-core} 의존성만 추가하면 그대로 동작한다.
+ * <p>このクラスを継承した Spring Bean を登録すると、自動的にレジストリに登録される。
+ * 他のプロジェクトに移植する際も {@code verify-core} の依存関係を追加するだけでそのまま動作する。
  */
 public abstract class VerificationCase {
 
-    /** 케이스 식별자. 예: {@code SPRING-01} */
+    /** ケース識別子。例: {@code SPRING-01} */
     public abstract String id();
 
-    /** 분류. 예: {@code spring}, {@code jpa}, {@code concurrency} */
+    /** 分類。例: {@code spring}, {@code jpa}, {@code concurrency} */
     public abstract String category();
 
-    /** 면접에서 받은 질문 원문 */
+    /** 面接で受けた質問の原文 */
     public abstract String question();
 
-    /** 내 답변이 주장하는 명제 (이것이 검증 대상이다) */
+    /** 自分の回答が主張する命題 (これが検証対象である) */
     public abstract String claim();
 
-    /** 타이밍/JIT/GC 의존이면 true. INCONCLUSIVE 가 나와도 실패로 보지 않는다. */
+    /** タイミング/JIT/GC 依存なら true。INCONCLUSIVE が出ても失敗とはみなさない。 */
     public boolean nondeterministic() {
         return false;
     }

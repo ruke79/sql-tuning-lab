@@ -1,13 +1,13 @@
 version: "3.8"
 
-# SQL Tuning Lab - 벤치마크용 DB 3종
+# SQL Tuning Lab - ベンチマーク用 DB 3 種
 #   PostgreSQL : TPC-H / TPC-DS / pgbench (OLAP + OLTP)
 #   MySQL      : TPC-H / TPC-DS / sysbench (OLAP + OLTP)
 #   ClickHouse : GitHub Archive (Columnar OLAP)
 #
-# 시작:  docker compose up -d
-# 중지:  docker compose down        (데이터 유지)
-#        docker compose down -v     (데이터까지 삭제)
+# 起動:  docker compose up -d
+# 停止:  docker compose down        (データは保持)
+#        docker compose down -v     (データまで削除)
 
 services:
   postgres:
@@ -27,16 +27,16 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
-    # 병렬 해시가 쓰는 동적 공유메모리(DSA)는 **컨테이너 안의 /dev/shm** 에서 나온다.
-    # 호스트에 여유가 아무리 많아도 컨테이너 몫은 이 값이 상한이다.
-    # DSA 는 세그먼트를 1MB 부터 **배로 키우며** 잡고 이전 것을 그대로 두므로,
-    # 256MB 세그먼트 하나를 얻으려면 누적 511MB 가 이미 잡혀 있어야 한다.
-    # 조인 하나당 Parallel Hash 노드가 붙으므로 곱으로 늘어난다.
-    #   SF=0.5(lineitem 300만) : 1g 로 충분
-    #   SF=10 (lineitem 6,000만): 1g 로 **부족하다** — 실제로 아래 에러가 났다
+    # 並列ハッシュが使う動的共有メモリ(DSA)は**コンテナ内の /dev/shm** から出る。
+    # ホストにいくら余裕があっても、コンテナの取り分はこの値が上限である。
+    # DSA はセグメントを 1MB から**倍々に増やしながら**確保し、以前のものはそのまま残すので、
+    # 256MB のセグメントを 1 つ得るには累計 511MB が既に確保されている必要がある。
+    # 結合 1 つごとに Parallel Hash ノードが付くので掛け算で増える。
+    #   SF=0.5(lineitem 300万) : 1g で十分
+    #   SF=10 (lineitem 6,000万): 1g では**足りない** — 実際に下のエラーが出た
     #     ERROR: could not resize shared memory segment ... to 268435456 bytes:
     #            No space left on device
-    # 증상이 "디스크 부족"처럼 보이지만 디스크와 무관하다. 규모를 키우면 같이 키운다.
+    # 症状は「ディスク不足」に見えるがディスクとは無関係。規模を上げるならこれも一緒に上げる。
     shm_size: 8g
 
   mysql:
@@ -60,7 +60,7 @@ services:
     image: clickhouse/clickhouse-server:24.8
     container_name: tuninglab-clickhouse
     ports:
-      - "127.0.0.1:8123:8123"   # HTTP (JDBC 기본)
+      - "127.0.0.1:8123:8123"   # HTTP (JDBC デフォルト)
       - "127.0.0.1:9000:9000"   # Native TCP
     environment:
       CLICKHOUSE_USER: tuner

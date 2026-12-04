@@ -31,12 +31,12 @@ public class IndexScanCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "인덱스가 있으면 항상 빨라집니까? 실행계획으로 어떻게 확인합니까?";
+        return "インデックスがあれば常に速くなりますか?実行計画でどう確認しますか?";
     }
 
     @Override
     public String claim() {
-        return "선택도가 높은 조건에서는 인덱스가 풀스캔을 이긴다. 확인 방법은 EXPLAIN 으로 접근 경로를 보는 것이다";
+        return "選択度の高い条件ではインデックスがフルスキャンに勝つ。確認方法は EXPLAIN でアクセスパスを見ることだ";
     }
 
     @Override
@@ -64,34 +64,34 @@ public class IndexScanCase extends VerificationCase {
 
         String planLowSelectivity = explain("SELECT count(*) FROM scan_demo WHERE k >= 0");
 
-        evidence.fact("행 수", ROWS);
-        evidence.fact("인덱스 전 실행계획", planBefore);
-        evidence.fact("인덱스 후 실행계획", planAfter);
-        evidence.fact("낮은 선택도(k >= 0) 실행계획", planLowSelectivity);
-        evidence.fact("인덱스 전 소요(us)", microsBefore);
-        evidence.fact("인덱스 후 소요(us)", microsAfter);
+        evidence.fact("行数", ROWS);
+        evidence.fact("インデックス作成前の実行計画", planBefore);
+        evidence.fact("インデックス作成後の実行計画", planAfter);
+        evidence.fact("低選択度(k >= 0)の実行計画", planLowSelectivity);
+        evidence.fact("インデックス作成前の所要(us)", microsBefore);
+        evidence.fact("インデックス作成後の所要(us)", microsAfter);
 
-        evidence.expect("인덱스 생성 전후로 실행계획이 달라진다", !planBefore.equals(planAfter));
-        evidence.expectFlaky("높은 선택도 조건에서 인덱스가 선택된다",
+        evidence.expect("インデックス作成の前後で実行計画が変わる", !planBefore.equals(planAfter));
+        evidence.expectFlaky("高選択度の条件ではインデックスが選ばれる",
                 planAfter.toUpperCase().contains(INDEX_NAME));
-        evidence.fact("인덱스 적용 전/후 배수",
-                microsAfter == 0 ? "측정 불가" : String.format("%.1f배", (double) microsBefore / microsAfter));
-        // `after <= before` 로 두면 둘 다 0 이어도 통과한다 — 근거 없이 CONFIRMED 가 찍힌다.
-        // 밀리초로 자르던 시절에는 실제로 0 대 0 이 될 수 있었다. 마이크로초로 재고 여유를 요구한다.
-        evidence.expectFlaky("인덱스 적용 후가 3배 이상 빠르다", microsAfter * 3 < microsBefore);
-        evidence.expectFlaky("낮은 선택도에서는 옵티마이저가 인덱스를 쓰지 않는다",
+        evidence.fact("インデックス適用前/後の倍率",
+                microsAfter == 0 ? "測定不能" : String.format("%.1f倍", (double) microsBefore / microsAfter));
+        // `after <= before` にすると両方 0 でも通ってしまう — 根拠なしに CONFIRMED が付く。
+        // ミリ秒で切っていた頃は実際に 0 対 0 になりえた。マイクロ秒で測り、余裕を要求する。
+        evidence.expectFlaky("インデックス適用後が 3 倍以上速い", microsAfter * 3 < microsBefore);
+        evidence.expectFlaky("低選択度ではオプティマイザがインデックスを使わない",
                 !planLowSelectivity.toUpperCase().contains(INDEX_NAME));
 
         jdbc.execute("DROP TABLE IF EXISTS scan_demo");
 
-        evidence.note("전환점(인덱스 → 풀스캔)은 선택도가 아니라 '읽어야 하는 페이지 비율'이 결정한다 — 클러스터링(correlation)의 함수다.");
-        evidence.note("PostgreSQL 실물이므로 EXPLAIN 문자열(Seq Scan / Index Scan / Index Only Scan)과 비용 추정치를 그대로 읽을 수 있다. "
-                + "다만 통계가 최신이어야 하므로 대량 INSERT 뒤에는 ANALYZE 가 선행돼야 한다 — 이 케이스도 매번 ANALYZE 한 뒤 측정한다.");
-        evidence.note("count(*) 는 인덱스만으로 답이 나와 Index Only Scan 이 잡히지만, visibility map 이 갱신되기 전이면 힙 페치가 섞인다.");
-        evidence.note("인덱스는 공짜가 아니다 — DML 마다 인덱스도 갱신되고 HOT update 최적화가 깨진다.");
+        evidence.note("切り替わり点(インデックス → フルスキャン)を決めるのは選択度ではなく「読む必要のあるページの割合」だ — クラスタリング(correlation)の関数である。");
+        evidence.note("PostgreSQL 実機なので、EXPLAIN の文字列(Seq Scan / Index Scan / Index Only Scan)とコスト見積もりをそのまま読める。"
+                + "ただし統計が最新である必要があるので、大量 INSERT の後には ANALYZE が先に必要だ — このケースも毎回 ANALYZE してから測定する。");
+        evidence.note("count(*) はインデックスだけで答えが出るので Index Only Scan になるが、visibility map が更新される前ならヒープフェッチが混ざる。");
+        evidence.note("インデックスはタダではない — DML のたびにインデックスも更新され、HOT update の最適化が崩れる。");
     }
 
-    /** PostgreSQL 의 EXPLAIN 은 계획 트리를 여러 행으로 돌려주므로 한 줄로 합쳐서 본다. */
+    /** PostgreSQL の EXPLAIN は計画ツリーを複数行で返すので、1 行にまとめて見る。 */
     private String explain(String sql) {
         List<String> lines = jdbc.queryForList("EXPLAIN " + sql, String.class);
         return String.join(" / ", lines).replaceAll("\\s+", " ").trim();

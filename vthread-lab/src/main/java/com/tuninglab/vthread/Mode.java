@@ -3,17 +3,17 @@ package com.tuninglab.vthread;
 import java.util.Arrays;
 
 /**
- * 임계 구역의 모양. 락 객체는 작업(worker)마다 따로 두므로 <b>경합은 없다</b> —
- * 여기서 재려는 것은 락 경합이 아니라 "블로킹 중 캐리어를 점유하는가(pinning)" 뿐이다.
+ * クリティカルセクションの形。ロックオブジェクトは作業(worker)ごとに別々に持つので<b>競合はない</b> —
+ * ここで測りたいのはロック競合ではなく「ブロッキング中にキャリアを占有するか(pinning)」だけである。
  */
 public enum Mode {
-    /** 락 없음 (기준). */
+    /** ロックなし (基準)。 */
     NONE("none"),
-    /** synchronized 안에서 커넥션 획득 + 쿼리 (H1). */
+    /** synchronized 内でコネクション取得 + クエリ (H1)。 */
     SYNC_IO("sync-io"),
-    /** 같은 구간을 ReentrantLock 으로 (H2). */
+    /** 同じ区間を ReentrantLock で (H2)。 */
     LOCK_IO("lock-io"),
-    /** synchronized 안에서 커넥션 획득만, 쿼리는 락 밖 (H3). */
+    /** synchronized 内ではコネクション取得のみ、クエリはロックの外 (H3)。 */
     SYNC_ACQUIRE("sync-acquire");
 
     private final String label;
@@ -31,6 +31,6 @@ public enum Mode {
                 .filter(m -> m.label.equals(label))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException(
-                        "--mode 는 none | sync-io | lock-io | sync-acquire 중 하나: " + label));
+                        "--mode は none | sync-io | lock-io | sync-acquire のいずれか: " + label));
     }
 }

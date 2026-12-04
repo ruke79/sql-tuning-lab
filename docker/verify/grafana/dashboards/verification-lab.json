@@ -16,7 +16,7 @@
     "list": [
       {
         "name": "category",
-        "label": "분류",
+        "label": "分類",
         "type": "query",
         "datasource": {
           "type": "postgres",
@@ -36,7 +36,7 @@
   "panels": [
     {
       "type": "row",
-      "title": "전체 요약 (분류별 최신 실행 기준)",
+      "title": "全体サマリー (分類ごとの最新実行基準)",
       "id": 100,
       "gridPos": {
         "h": 1,
@@ -51,7 +51,7 @@
       "type": "stat",
       "title": "CONFIRMED",
       "id": 1,
-      "description": "verify-lab 과 verify-lab-kafka 는 서로 다른 run_id 로 적재된다. 그래서 '최근 실행'을 run_id 하나가 아니라 분류별 최신 실행으로 정의한다 — 그러지 않으면 나중에 돌린 모듈만 보인다.",
+      "description": "verify-lab と verify-lab-kafka は互いに異なる run_id で格納される。そのため「最近の実行」を run_id 1 つではなく分類ごとの最新実行として定義する — そうしないと後から実行したモジュールしか見えない。",
       "gridPos": {
         "h": 5,
         "w": 4,
@@ -174,7 +174,7 @@
     },
     {
       "type": "stat",
-      "title": "합격률 (acceptable)",
+      "title": "合格率 (acceptable)",
       "id": 5,
       "gridPos": {
         "h": 5,
@@ -222,7 +222,7 @@
     },
     {
       "type": "barchart",
-      "title": "분류별 판정",
+      "title": "分類別の判定",
       "id": 6,
       "gridPos": {
         "h": 9,
@@ -313,7 +313,7 @@
     },
     {
       "type": "timeseries",
-      "title": "실행별 합격률 추이",
+      "title": "実行ごとの合格率の推移",
       "id": 7,
       "gridPos": {
         "h": 9,
@@ -341,13 +341,13 @@
         {
           "refId": "A",
           "format": "time_series",
-          "rawSql": "SELECT min(run_at) AS time, round(100.0*count(*) FILTER (WHERE acceptable)/count(*),1) AS \"합격률\" FROM verify_result WHERE $__timeFilter(run_at) AND category IN ($category) GROUP BY run_id ORDER BY time"
+          "rawSql": "SELECT min(run_at) AS time, round(100.0*count(*) FILTER (WHERE acceptable)/count(*),1) AS \"合格率\" FROM verify_result WHERE $__timeFilter(run_at) AND category IN ($category) GROUP BY run_id ORDER BY time"
         }
       ]
     },
     {
       "type": "row",
-      "title": "케이스 상세",
+      "title": "ケース詳細",
       "id": 101,
       "gridPos": {
         "h": 1,
@@ -360,7 +360,7 @@
     },
     {
       "type": "table",
-      "title": "케이스별 결과 (분류별 최신 실행)",
+      "title": "ケース別の結果 (分類ごとの最新実行)",
       "id": 8,
       "gridPos": {
         "h": 12,
@@ -443,7 +443,7 @@
     },
     {
       "type": "barchart",
-      "title": "느린 케이스 Top 10",
+      "title": "遅いケース Top 10",
       "id": 9,
       "gridPos": {
         "h": 8,
@@ -474,7 +474,7 @@
     },
     {
       "type": "table",
-      "title": "실행 이력",
+      "title": "実行履歴",
       "id": 10,
       "gridPos": {
         "h": 8,
@@ -494,13 +494,13 @@
         {
           "refId": "A",
           "format": "table",
-          "rawSql": "SELECT min(run_at) AS \"실행시각\", string_agg(DISTINCT category, ',') AS \"분류\", max(trigger_kind) AS \"트리거\", count(*) AS \"케이스\", count(*) FILTER (WHERE verdict='CONFIRMED') AS confirmed, count(*) FILTER (WHERE verdict='REFUTED') AS refuted, count(*) FILTER (WHERE verdict='INCONCLUSIVE') AS inconclusive, count(*) FILTER (WHERE verdict='ERROR') AS error FROM verify_result GROUP BY run_id ORDER BY \"실행시각\" DESC LIMIT 20"
+          "rawSql": "SELECT min(run_at) AS \"実行時刻\", string_agg(DISTINCT category, ',') AS \"分類\", max(trigger_kind) AS \"トリガー\", count(*) AS \"ケース\", count(*) FILTER (WHERE verdict='CONFIRMED') AS confirmed, count(*) FILTER (WHERE verdict='REFUTED') AS refuted, count(*) FILTER (WHERE verdict='INCONCLUSIVE') AS inconclusive, count(*) FILTER (WHERE verdict='ERROR') AS error FROM verify_result GROUP BY run_id ORDER BY \"実行時刻\" DESC LIMIT 20"
         }
       ]
     },
     {
       "type": "row",
-      "title": "Kafka — 실물 브로커 검증 (:verify-lab-kafka)",
+      "title": "Kafka — 実ブローカーでの検証 (:verify-lab-kafka)",
       "id": 102,
       "gridPos": {
         "h": 1,
@@ -513,9 +513,9 @@
     },
     {
       "type": "stat",
-      "title": "Kafka 케이스",
+      "title": "Kafka ケース",
       "id": 11,
-      "description": "verify-lab-kafka 는 브로커가 없으면 케이스를 INCONCLUSIVE 로 남기고 테스트는 '건너뜀'이 된다. 여기가 0 이면 아직 한 번도 안 돌린 것이고, INCONCLUSIVE 가 많으면 브로커가 안 떠 있는 것이다.",
+      "description": "verify-lab-kafka はブローカーが無いとケースを INCONCLUSIVE のまま残し、テストは「スキップ」になる。ここが 0 ならまだ一度も実行していないということで、INCONCLUSIVE が多ければブローカーが起動していないということである。",
       "gridPos": {
         "h": 5,
         "w": 4,
@@ -576,7 +576,7 @@
     },
     {
       "type": "stat",
-      "title": "Kafka 미판정 (브로커 부재 신호)",
+      "title": "Kafka 未判定 (ブローカー不在のシグナル)",
       "id": 13,
       "gridPos": {
         "h": 5,
@@ -619,7 +619,7 @@
     },
     {
       "type": "stat",
-      "title": "Kafka 마지막 실행",
+      "title": "Kafka 最終実行",
       "id": 14,
       "gridPos": {
         "h": 5,
@@ -649,14 +649,14 @@
         {
           "refId": "A",
           "format": "table",
-          "rawSql": "SELECT extract(epoch FROM max(run_at))*1000 AS \"마지막 실행\" FROM verify_result WHERE category='kafka'"
+          "rawSql": "SELECT extract(epoch FROM max(run_at))*1000 AS \"最終実行\" FROM verify_result WHERE category='kafka'"
         }
       ],
-      "description": "stat 패널은 숫자 값 필드를 요구한다 — timestamptz 를 그대로 돌려주면 'No data' 가 된다. epoch 밀리초로 바꾸고 dateTimeAsIso 단위로 표시한다."
+      "description": "stat パネルは数値フィールドを要求する — timestamptz をそのまま返すと 'No data' になる。epoch ミリ秒に変換し、dateTimeAsIso 単位で表示する。"
     },
     {
       "type": "table",
-      "title": "Kafka 케이스별 결과",
+      "title": "Kafka ケース別の結果",
       "id": 15,
       "gridPos": {
         "h": 10,
@@ -739,9 +739,9 @@
     },
     {
       "type": "barchart",
-      "title": "Kafka 케이스 소요시간",
+      "title": "Kafka ケース所要時間",
       "id": 16,
-      "description": "브로커 왕복·리밸런스 대기가 있어 DB 케이스(ms 단위)와 자릿수가 다르다. 실물 인프라를 쓰는 검증의 고유 비용이다.",
+      "description": "ブローカーとの往復・リバランス待ちがあるため、DB ケース(ms 単位)とは桁が違う。実インフラを使う検証に固有のコストである。",
       "gridPos": {
         "h": 10,
         "w": 10,
@@ -775,9 +775,9 @@
     },
     {
       "type": "barchart",
-      "title": "분류별 총 소요시간 — 실물 인프라의 비용",
+      "title": "分類別の総所要時間 — 実インフラのコスト",
       "id": 17,
-      "description": "kafka 가 압도적으로 길다. 브로커를 실제로 띄워 검증한다는 것의 대가가 이 그림이다.",
+      "description": "kafka が圧倒的に長い。ブローカーを実際に起動して検証することの代償がこの図である。",
       "gridPos": {
         "h": 8,
         "w": 24,
@@ -801,7 +801,7 @@
         {
           "refId": "A",
           "format": "table",
-          "rawSql": "WITH latest AS (SELECT DISTINCT ON (category) category, run_id FROM verify_result WHERE trigger_kind NOT LIKE '%selected%' ORDER BY category, run_at DESC) SELECT v.category, sum(v.elapsed_ms) AS \"총 소요\", round(avg(v.elapsed_ms)) AS \"케이스당 평균\" FROM verify_result v JOIN latest l ON v.category=l.category AND v.run_id=l.run_id GROUP BY v.category ORDER BY sum(v.elapsed_ms) DESC"
+          "rawSql": "WITH latest AS (SELECT DISTINCT ON (category) category, run_id FROM verify_result WHERE trigger_kind NOT LIKE '%selected%' ORDER BY category, run_at DESC) SELECT v.category, sum(v.elapsed_ms) AS \"総所要\", round(avg(v.elapsed_ms)) AS \"ケースあたり平均\" FROM verify_result v JOIN latest l ON v.category=l.category AND v.run_id=l.run_id GROUP BY v.category ORDER BY sum(v.elapsed_ms) DESC"
         }
       ]
     }

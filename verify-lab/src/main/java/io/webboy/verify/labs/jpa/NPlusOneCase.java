@@ -32,12 +32,12 @@ public class NPlusOneCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "N+1 문제가 무엇이고 실제로 쿼리가 몇 번 나가는지 설명해 주세요.";
+        return "N+1 問題とは何か、実際にクエリが何回発行されるかを説明してください。";
     }
 
     @Override
     public String claim() {
-        return "지연 로딩 컬렉션을 순회하면 1(부모) + N(자식) 번의 쿼리가 나가고, fetch join 이면 1번으로 줄어든다";
+        return "遅延ロードのコレクションを走査すると 1(親) + N(子) 回のクエリが発行され、fetch join なら 1 回に減る";
     }
 
     @Override
@@ -52,14 +52,14 @@ public class NPlusOneCase extends VerificationCase {
 
         long expectedNaive = 1L + SeedService.AUTHORS;
 
-        evidence.fact("작가 수 (N)", SeedService.AUTHORS);
-        evidence.fact("findAll() + 컬렉션 접근 시 SQL 수", naive);
-        evidence.fact("fetch join 시 SQL 수", fetchJoin);
+        evidence.fact("著者数 (N)", SeedService.AUTHORS);
+        evidence.fact("findAll() + コレクションアクセス時の SQL 数", naive);
+        evidence.fact("fetch join 時の SQL 数", fetchJoin);
 
-        evidence.expectEquals("지연 로딩은 1 + N 번의 SQL 을 발생시킨다", expectedNaive, naive);
-        evidence.expectEquals("fetch join 은 1번으로 줄인다", 1L, fetchJoin);
-        evidence.expect("fetch join 이 항상 더 적다", fetchJoin < naive);
+        evidence.expectEquals("遅延ロードは 1 + N 回の SQL を発生させる", expectedNaive, naive);
+        evidence.expectEquals("fetch join は 1 回に減らす", 1L, fetchJoin);
+        evidence.expect("fetch join のほうが常に少ない", fetchJoin < naive);
 
-        evidence.note("컬렉션 fetch join 은 페이징과 함께 쓰면 Hibernate 가 전체를 메모리로 올린다(HHH90003004) — 그때는 @BatchSize 가 정답이다.");
+        evidence.note("コレクション fetch join をページングと併用すると Hibernate が全件をメモリに載せる(HHH90003004) — そのときは @BatchSize が正解だ。");
     }
 }

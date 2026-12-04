@@ -1,4 +1,4 @@
--- 벤치마크별 데이터베이스 분리
+-- ベンチマークごとにデータベースを分ける
 CREATE DATABASE tpch;
 CREATE DATABASE tpcds;
 CREATE DATABASE pgbench_lab;

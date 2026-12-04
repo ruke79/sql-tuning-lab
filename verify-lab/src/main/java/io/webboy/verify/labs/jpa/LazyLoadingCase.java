@@ -33,12 +33,12 @@ public class LazyLoadingCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "LazyInitializationException 은 언제 발생하고 OSIV 와 어떤 관계입니까?";
+        return "LazyInitializationException はいつ発生し、OSIV とどう関係しますか？";
     }
 
     @Override
     public String claim() {
-        return "영속성 컨텍스트가 닫힌 뒤 지연 로딩 프록시를 건드리면 예외가 난다. OSIV=false 면 트랜잭션 밖에서 재현된다";
+        return "永続性コンテキストが閉じた後に遅延ロードのプロキシに触れると例外が出る。OSIV=false ならトランザクションの外で再現する";
     }
 
     @Override
@@ -50,7 +50,7 @@ public class LazyLoadingCase extends VerificationCase {
         String lazyOutcome;
         try {
             int size = detached.getBooks().size();
-            lazyOutcome = "로딩 성공 (size=" + size + ")";
+            lazyOutcome = "ロード成功 (size=" + size + ")";
         } catch (LazyInitializationException e) {
             lazyOutcome = "LazyInitializationException";
         }
@@ -59,19 +59,19 @@ public class LazyLoadingCase extends VerificationCase {
         String fetchJoinOutcome;
         try {
             int size = fetched.get(0).getBooks().size();
-            fetchJoinOutcome = "로딩 성공 (size=" + size + ")";
+            fetchJoinOutcome = "ロード成功 (size=" + size + ")";
         } catch (LazyInitializationException e) {
             fetchJoinOutcome = "LazyInitializationException";
         }
 
-        evidence.fact("트랜잭션 밖 지연 컬렉션 접근", lazyOutcome);
-        evidence.fact("fetch join 으로 미리 로딩한 뒤 접근", fetchJoinOutcome);
+        evidence.fact("トランザクション外での遅延コレクションへのアクセス", lazyOutcome);
+        evidence.fact("fetch join で事前ロードしてからアクセス", fetchJoinOutcome);
 
-        evidence.expectEquals("준영속 상태에서 지연 로딩은 실패한다", "LazyInitializationException", lazyOutcome);
-        evidence.expect("fetch join 으로 로딩해 두면 트랜잭션 밖에서도 안전하다",
-                fetchJoinOutcome.startsWith("로딩 성공"));
+        evidence.expectEquals("準永続(detached)状態では遅延ロードは失敗する", "LazyInitializationException", lazyOutcome);
+        evidence.expect("fetch join でロードしておけばトランザクション外でも安全だ",
+                fetchJoinOutcome.startsWith("ロード成功"));
 
-        evidence.note("spring.jpa.open-in-view=true(기본값)면 이 예외가 숨겨지는 대신 커넥션을 뷰 렌더링까지 붙잡는다.");
-        evidence.note("이 랩은 open-in-view=false 로 설정해 두었다 — 그래서 예외가 그대로 드러난다.");
+        evidence.note("spring.jpa.open-in-view=true(既定値)だとこの例外は隠れるが、その代わりコネクションをビューのレンダリングまで掴み続ける。");
+        evidence.note("このラボは open-in-view=false に設定してある — だから例外がそのまま表に出る。");
     }
 }

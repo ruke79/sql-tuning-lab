@@ -13,14 +13,14 @@ allprojects {
     }
 }
 
-// 컴파일 기준과 실행 JDK 를 분리한다.
-//   javaRelease : --release 값 (gradle.properties)
-//   runJdk      : 테스트/실행 JDK (-PrunJdk=25 로 덮어씀). 컴파일 툴체인도 이 JDK 를 쓰되
-//                 --release 로 바이트코드는 javaRelease 에 고정 → 같은 바이트코드를 JDK 만 바꿔 측정.
+// コンパイル基準と実行 JDK を分離する。
+//   javaRelease : --release の値 (gradle.properties)
+//   runJdk      : テスト/実行 JDK (-PrunJdk=25 で上書き)。コンパイル用ツールチェーンもこの JDK を使うが
+//                 --release でバイトコードは javaRelease に固定 → 同じバイトコードで JDK だけ替えて測定。
 def javaRelease = (findProperty('javaRelease') ?: '21') as int
 def runJdk      = (findProperty('runJdk') ?: javaRelease.toString()) as int
 if (runJdk < javaRelease) {
-    throw new GradleException("runJdk($runJdk) 는 javaRelease($javaRelease) 이상이어야 한다")
+    throw new GradleException("runJdk($runJdk) は javaRelease($javaRelease) 以上でなければならない")
 }
 
 subprojects {
@@ -51,7 +51,7 @@ subprojects {
 
     tasks.withType(Test).configureEach {
         useJUnitPlatform()
-        // 어느 JDK 로 돌았는지 결과에 남긴다 (측정 기록용)
+        // どの JDK で動いたかを結果に残す (測定記録用)
         systemProperty 'lab.runJdk', runJdk
         doFirst { logger.lifecycle("[${project.path}:${name}] JDK ${javaLauncher.get().metadata.javaRuntimeVersion}") }
     }

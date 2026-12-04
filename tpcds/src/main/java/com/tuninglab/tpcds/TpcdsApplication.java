@@ -26,9 +26,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * TPC-DS (OLAP / DW) 튜닝 실습 CLI.
+ * TPC-DS (OLAP / DW) チューニング演習 CLI.
  *
- * 사용 예)
+ * 使用例)
  *   ./gradlew :tpcds:bootRun --args="schema   --db=postgres"
  *   ./gradlew :tpcds:bootRun --args="generate --sales=1000000 --dir=./data/tpcds"
  *   ./gradlew :tpcds:bootRun --args="load     --db=postgres --dir=./data/tpcds"
@@ -40,7 +40,7 @@ public class TpcdsApplication implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(TpcdsApplication.class);
 
-    // 로딩 순서(차원 → 팩트) : table -> column count
+    // ロード順(ディメンション → ファクト) : table -> column count
     private static final Map<String, Integer> TABLES = new LinkedHashMap<>();
     static {
         TABLES.put("date_dim", 28);
@@ -81,8 +81,8 @@ public class TpcdsApplication implements CommandLineRunner {
                 if (!SchemaCheck.ready(jdbc, dialect(db), TABLES.keySet(), "tpcds", db, "store_sales")) {
                     return;
                 }
-                log.warn("주의: 이 명령은 '인덱스 생성'과 '통계 갱신(ANALYZE)'을 함께 수행한다.");
-                log.warn("      두 효과를 분리하려면 analyze 명령으로 통계만 먼저 갱신하고 측정할 것.");
+                log.warn("注意: このコマンドは「インデックス作成」と「統計更新(ANALYZE)」を同時に行う。");
+                log.warn("      2つの効果を分離するには、analyze コマンドで統計だけを先に更新して測定すること。");
                 new SqlScriptRunner(jdbc).run(new ClassPathResource("sql/indexes-" + db + ".sql"));
             });
             case "analyze" -> withJdbc(db, jdbc ->
@@ -95,7 +95,7 @@ public class TpcdsApplication implements CommandLineRunner {
                 withJdbc(db, jdbc -> {
                     DelimitedFileLoader loader = new DelimitedFileLoader(jdbc, dialect(db), '|', batch);
                     TABLES.forEach((table, cols) -> {
-                        // dsdgen -parallel 로 쪼개진 store_sales_1_4.dat 같은 파일도 모두 적재
+                        // dsdgen -parallel で分割された store_sales_1_4.dat のようなファイルもすべてロード
                         List<Path> files = DataFiles.findDat(dir, table);
                         if (files.isEmpty()) {
                             log.warn("Skip {} (no {}*.dat in {})", table, table, dir);
@@ -128,12 +128,12 @@ public class TpcdsApplication implements CommandLineRunner {
             default -> log.info("""
 
                     Commands:
-                      generate --sales=1000000 --dir=./data/tpcds   샘플 데이터(.dat) 생성
-                      schema   --db=postgres|mysql                  스키마 생성(DROP 후 재생성)
-                      load     --db=postgres|mysql --dir=...        데이터 적재 (dsdgen .dat 도 호환)
-                      analyze  --db=postgres|mysql                  통계만 갱신 (인덱스 효과와 분리 측정용)
-                      vacuum   --db=postgres|mysql                  VACUUM ANALYZE (통계 + visibility map)
-                      index    --db=postgres|mysql                  인덱스 생성 + 통계 갱신
+                      generate --sales=1000000 --dir=./data/tpcds   サンプルデータ(.dat)生成
+                      schema   --db=postgres|mysql                  スキーマ作成(DROP 後に再作成)
+                      load     --db=postgres|mysql --dir=...        データロード (dsdgen .dat にも対応)
+                      analyze  --db=postgres|mysql                  統計のみ更新 (インデックス効果と分離して測定する用)
+                      vacuum   --db=postgres|mysql                  VACUUM ANALYZE (統計 + visibility map)
+                      index    --db=postgres|mysql                  インデックス作成 + 統計更新
                       run      --db=... [--query=q03_brand_by_year] [--warmup=1] [--iterations=3] [--explain=true]
                     """);
         }

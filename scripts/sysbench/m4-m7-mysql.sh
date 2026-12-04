@@ -1,49 +1,49 @@
 #!/usr/bin/env bash
-# §M-4 / M-6 / M-7 의 **MySQL/InnoDB 판** — 같은 세 질문을 다른 엔진에서.
+# §M-4 / M-6 / M-7 の **MySQL/InnoDB 版** — 同じ三つの問いを別のエンジンで。
 #
-# pgbench 로 이미 잰 것(§4 "M-4 / M-6 / M-7" 항목):
-#   M-4 4코어 장비에서 무릎이 코어 수(4)와 같은 자리였다. 4→8 에서 TPS 가 줄고 지연만 2배.
-#       **다만 '무릎 = 코어 수'는 일반 규칙이 아니다** — 이 스크립트로 32코어에서 재니
-#       512(코어의 16배)였다. 무릎은 '한 트랜잭션이 CPU 를 붙잡는 비율'이 정한다.
-#   M-6 커밋마다 WAL 을 내리는 값이 2.2배(synchronous_commit on/off).
-#   M-7 redo 공간을 줄이면 TPS 는 12% 주는데 **max 가 54배**(69ms → 3,746ms) 뛰었다.
+# pgbench ですでに測ったもの(§4 "M-4 / M-6 / M-7" の項目):
+#   M-4 4コアの機械で膝がコア数(4)と同じ位置だった。4→8 で TPS が減り遅延だけ 2倍。
+#       **ただし「膝 = コア数」は一般則ではない** — このスクリプトで 32コアで測ると
+#       512(コアの 16倍)だった。膝は「一つのトランザクションが CPU を握っている割合」が決める。
+#   M-6 コミットごとに WAL をフラッシュする代償が 2.2倍(synchronous_commit on/off)。
+#   M-7 redo 領域を減らすと TPS は 12% 減るが **max が 54倍**(69ms → 3,746ms) に跳ねた。
 #
-# 이 스크립트는 같은 질문을 InnoDB 에 던진다. 엔진이 다르면 답도 다른가.
-# 특히 M-6 은 구조부터 다르다 — **PostgreSQL 은 커밋에 내릴 것이 하나(WAL)인데
-# MySQL 은 둘(redo + binlog)이다.** 그래서 2×2 로 잰다.
+# このスクリプトは同じ問いを InnoDB に投げる。エンジンが違えば答えも違うのか。
+# 特に M-6 は構造から違う — **PostgreSQL はコミット時にフラッシュするものが一つ(WAL)だが
+# MySQL は二つ(redo + binlog)だ。** だから 2×2 で測る。
 #
-#   ① M-4  스레드 sweep — 무릎이 어디인가
-#   ② M-6  내구성 손잡이 2×2 — innodb_flush_log_at_trx_commit × sync_binlog
-#   ③ M-7  redo 용량 압력 — innodb_redo_log_capacity 를 줄이면 max 가 뛰는가
+#   ① M-4  スレッド sweep — 膝はどこか
+#   ② M-6  耐久性ノブ 2×2 — innodb_flush_log_at_trx_commit × sync_binlog
+#   ③ M-7  redo 容量の圧力 — innodb_redo_log_capacity を減らすと max が跳ねるか
 #
-# **비교 시 주의:** sysbench 의 oltp_read_write 는 한 트랜잭션이 14문장(읽기 10 + 쓰기 4)이고
-# pgbench 의 tpcb-like 는 5문장이다. **절대 TPS 를 나란히 놓으면 안 된다.**
-# 비교할 수 있는 것은 무릎의 **위치**와 손잡이의 **배수**다.
+# **比較時の注意:** sysbench の oltp_read_write は一トランザクションが 14文(読み 10 + 書き 4)で
+# pgbench の tpcb-like は 5文だ。**絶対 TPS を並べてはいけない。**
+# 比較できるのは膝の**位置**とノブの**倍率**だ。
 #
-# 사용법:
-#   ./m4-m7-mysql.sh              # 전부 (약 6분)
-#   ONLY=1 ./m4-m7-mysql.sh       # 무릎 sweep 만
-#   SECS=20 ./m4-m7-mysql.sh      # 조건당 시간(기본 10초)
+# 使い方:
+#   ./m4-m7-mysql.sh              # 全部 (約 6分)
+#   ONLY=1 ./m4-m7-mysql.sh       # 膝 sweep のみ
+#   SECS=20 ./m4-m7-mysql.sh      # 条件あたりの時間(デフォルト 10秒)
 #   TABLES=8 TSIZE=200000 ./m4-m7-mysql.sh
-#   THREADS="1 2 4 8 16 32 64 128 256" ./m4-m7-mysql.sh   # ①의 스레드 목록
-#     — 코어가 많으면 기본 목록(…64)으로는 **무릎에 닿지 못한다.** 스윕의 마지막
-#       칸에서 최대 TPS 가 나오면 스크립트가 그렇다고 말하고 다음 목록을 제안한다.
+#   THREADS="1 2 4 8 16 32 64 128 256" ./m4-m7-mysql.sh   # ①のスレッドリスト
+#     — コアが多いとデフォルトのリスト(…64)では**膝に届かない。** スイープの最後の
+#       欄で最大 TPS が出ると、スクリプトがそう伝えて次のリストを提案する。
 #
-# 선행 조건: sysbench 바이너리, MySQL 접속. 데이터가 없으면 만든다(sysbench_lab DB).
-# 내구성 설정은 **전역**을 건드리므로 끝에 원래 값으로 되돌린다.
+# 前提条件: sysbench バイナリ、MySQL 接続。データがなければ作る(sysbench_lab DB)。
+# 耐久性設定は**グローバル**に触れるので、最後に元の値に戻す。
 set -uo pipefail
 
 SECS="${SECS:-10}"
 TABLES="${TABLES:-4}"
 TSIZE="${TSIZE:-100000}"
-# ①의 스레드 목록. 예전에는 루프에 `for th in 1 2 4 8 16 32 64` 로 **박혀** 있었다.
-# THREADS=... 를 앞에 붙여도 조용히 무시되고, 표는 64 까지만 나온 채 정상처럼 보였다.
-# (같은 부류를 t9-queue-tuning 에서도 겪었다 — 그쪽은 위치 인자인데 환경변수로 줬다.)
+# ①のスレッドリスト。以前はループに `for th in 1 2 4 8 16 32 64` と**決め打ち**されていた。
+# THREADS=... を前に付けても黙って無視され、表は 64 までしか出ないまま正常に見えた。
+# (同じ類のことを t9-queue-tuning でも経験した — あちらは位置引数なのに環境変数で渡した。)
 THREADS="${THREADS:-1 2 4 8 16 32 64}"
 case "$THREADS" in
-  *[!0-9\ ]*) echo "  [중단] THREADS 는 공백으로 구분한 양의 정수여야 한다: '$THREADS'"; exit 1;;
+  *[!0-9\ ]*) echo "  [中断] THREADS は空白区切りの正の整数でなければならない: '$THREADS'"; exit 1;;
 esac
-[ -z "${THREADS// /}" ] && { echo "  [중단] THREADS 가 비어 있다."; exit 1; }
+[ -z "${THREADS// /}" ] && { echo "  [中断] THREADS が空だ。"; exit 1; }
 ONLY="${ONLY:-123}"
 MYHOST="${MYSQL_HOST:-127.0.0.1}"
 MYPORT="${MYSQL_PORT:-3306}"
@@ -54,22 +54,22 @@ DB="${MYSQL_DB:-sysbench_lab}"
 want() { case "$ONLY" in *"$1"*) return 0;; *) return 1;; esac; }
 MYCON="${MYSQL_CONTAINER:-tuninglab-mysql}"
 
-# 호스트에 클라이언트가 없으면 컨테이너 안의 것을 쓴다. (sysbench 자체는 호스트 바이너리이고
-# TCP 로 붙으므로 이 분기와 무관하다 — 여기서 갈리는 건 설정을 읽고 쓰는 SQL 호출뿐이다.)
-# docker 경로에 -t 를 주면 출력에 CR 이 섞여 숫자 비교가 에러 없이 어긋난다 — -i 만.
+# ホストにクライアントがなければコンテナ内のものを使う。(sysbench 自体はホストのバイナリで
+# TCP で接続するのでこの分岐とは無関係だ — ここで分かれるのは設定を読み書きする SQL 呼び出しだけだ。)
+# docker 経路に -t を付けると出力に CR が混じって数値比較がエラーなしでずれる — -i だけ。
 if command -v mysql >/dev/null 2>&1; then
   mycli() { mysql -h "$MYHOST" -P "$MYPORT" -u "$MYUSER" -p"$MYPASS" "$@"; }
 elif command -v docker >/dev/null 2>&1 && docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx "$MYCON"; then
   mycli() { docker exec -i "$MYCON" mysql -u "$MYUSER" -p"$MYPASS" "$@"; }
 else
-  echo "  mysql 클라이언트도 $MYCON 컨테이너도 없습니다. 둘 중 하나:"
+  echo "  mysql クライアントも $MYCON コンテナもありません。どちらか一つ:"
   echo "    sudo apt install mysql-client"
   echo "    docker compose -f docker/docker-compose.yml up -d mysql"
   exit 1
 fi
 my() { mycli -N -B "$@" 2>&1 | grep -v '^mysql: \[Warning\]'; }
 q()  { my -e "$1"; }
-qx() { local o; o=$(q "$1"); case "$o" in *ERROR*) echo "  [중단] 준비 실패: $1"; echo "  $o"; exit 1;; esac; }
+qx() { local o; o=$(q "$1"); case "$o" in *ERROR*) echo "  [中断] 準備失敗: $1"; echo "  $o"; exit 1;; esac; }
 
 dispw() { local b k; b=$(printf %s "$1" | wc -c); k=$(printf %s "$1" | LC_ALL=C tr -dc '\200-\277' | wc -c)
           echo $(( b - k / 2 )); }
@@ -77,7 +77,7 @@ padr()  { local n; n=$(dispw "$1"); printf "%s" "$1"; while [ "$n" -lt "$2" ]; d
 padl()  { local n; n=$(dispw "$1"); while [ "$n" -lt "$2" ]; do printf " "; n=$((n+1)); done; printf "%s" "$1"; }
 
 command -v sysbench >/dev/null 2>&1 || {
-  echo "sysbench 가 없습니다.  apt-get install -y sysbench"; exit 1; }
+  echo "sysbench がありません。  apt-get install -y sysbench"; exit 1; }
 LUA=""
 for c in /usr/share/sysbench/oltp_read_write.lua /usr/local/share/sysbench/oltp_read_write.lua oltp_read_write; do
   [ -f "$c" ] && LUA="$c" && break
@@ -86,7 +86,7 @@ done
 LUAW="${LUA/oltp_read_write/oltp_write_only}"
 [ -f "$LUAW" ] || LUAW=oltp_write_only
 V=$(q "SELECT version()")
-case "$V" in *ERROR*|'') echo "MySQL 에 붙지 못했습니다: $V"; exit 1;; esac
+case "$V" in *ERROR*|'') echo "MySQL に接続できませんでした: $V"; exit 1;; esac
 
 qx "CREATE DATABASE IF NOT EXISTS $DB"
 SB=(sysbench "$LUA" --db-driver=mysql --mysql-host="$MYHOST" --mysql-port="$MYPORT"
@@ -95,22 +95,22 @@ SB=(sysbench "$LUA" --db-driver=mysql --mysql-host="$MYHOST" --mysql-port="$MYPO
 N=$(q "SELECT count(*) FROM information_schema.tables WHERE table_schema='$DB' AND table_name LIKE 'sbtest%'")
 case "$N" in ''|*[!0-9]*) N=0;; esac
 if [ "$N" -lt "$TABLES" ]; then
-  echo "sysbench 데이터를 만든다 (${TABLES}테이블 × ${TSIZE}행)"
-  "${SB[@]}" prepare >/dev/null 2>&1 || { echo "  prepare 실패"; exit 1; }
+  echo "sysbench データを作る (${TABLES}テーブル × ${TSIZE}行)"
+  "${SB[@]}" prepare >/dev/null 2>&1 || { echo "  prepare 失敗"; exit 1; }
 fi
 
-# 내구성 설정 원복용 — 실험이 죽어도 서버를 원래대로 돌려놓는다.
-# 이것들은 **전역 설정**이라 남으면 다른 측정을 조용히 바꾼다(§T-0, restore-lab 의 교훈).
+# 耐久性設定の復元用 — 実験が死んでもサーバーを元に戻す。
+# これらは**グローバル設定**なので、残ると他の測定を黙って変える(§T-0、restore-lab の教訓)。
 F0=$(q "SELECT @@innodb_flush_log_at_trx_commit")
 S0=$(q "SELECT @@sync_binlog")
 R0=$(q "SELECT @@innodb_redo_log_capacity")
-# max_connections 도 전역이라 같이 원복한다. ①에서 스레드가 이 값을 넘으면 sysbench 가
-# 아예 못 붙는다(error 1040) — 기본값이 151 이라 256 스레드부터 걸린다.
+# max_connections もグローバルなので一緒に戻す。①でスレッドがこの値を超えると sysbench が
+# そもそも接続できない(error 1040) — デフォルトが 151 なので 256 スレッドから引っかかる。
 MC0=$(q "SELECT @@max_connections")
 MC_RAISED=0
-# max_prepared_stmt_count 도 같은 종류의 벽이다. sysbench 는 **연결마다 준비문을 여러 개**
-# 잡는데(--tables 에 비례한다) 기본 상한이 16382 다. max_connections 를 올려서 붙기는
-# 했는데 거기서 막히면 `FATAL: mysql_stmt_prepare() failed` 가 난다 — 실측: 512 스레드.
+# max_prepared_stmt_count も同じ種類の壁だ。sysbench は**接続ごとにプリペアドステートメントを複数**
+# 確保する(--tables に比例する)が、デフォルトの上限は 16382 だ。max_connections を上げて接続は
+# できたのにそこで詰まると `FATAL: mysql_stmt_prepare() failed` が出る — 実測: 512 スレッド。
 MPS0=$(q "SELECT @@max_prepared_stmt_count")
 MPS_RAISED=0
 restore() {
@@ -123,19 +123,19 @@ restore() {
 }
 trap restore EXIT
 
-# 한 번 실행 → "tps|avg|p99|max"
+# 一回実行 → "tps|avg|p99|max"
 #
-# 라벨을 grep 으로 긁어 숫자만 뽑으면 **라벨 안의 숫자에 걸린다** — '99th percentile' 의 99 가
-# 먼저 잡혀서 p99 자리에 99 가, max 자리에 아무것도 안 들어갔다(실제로 그랬다).
-# 필드 위치로 집는다.
-# $2 를 주면 그 lua 로 돌린다(기본은 oltp_read_write).
-# **실패를 빈 값으로 흘려보내지 않는다.** sysbench 가 못 붙으면(예: max_connections 초과)
-# tps 자리가 비고, 표에는 '?' 가 찍힌다. 그 '?' 를 0 으로 읽으면 아래 판정이
-# "처리량이 줄었다"로 말한다 — **측정 실패를 측정 결과로 narrate 하는 것**이다.
-# 실패하면 사유를 RUN1_ERR 에 담고 tps 자리를 비운 채 돌려준다.
-# 사유는 **파일로** 남긴다. run1 은 $(...) 안에서 불리므로 서브셸이고,
-# 거기서 변수에 담으면 호출한 쪽에는 안 남는다 — 이 랩에서 이미 겪은 함정이다
-# (첫 판에서 실제로 '사유:' 줄이 통째로 비었다).
+# ラベルを grep でさらって数字だけ取り出すと**ラベル内の数字に引っかかる** — '99th percentile' の 99 が
+# 先に捕まり、p99 の位置に 99 が、max の位置には何も入らなかった(実際にそうなった)。
+# フィールド位置で拾う。
+# $2 を与えるとその lua で回す(デフォルトは oltp_read_write)。
+# **失敗を空値として流さない。** sysbench が接続できないと(例: max_connections 超過)
+# tps の位置が空になり、表には '?' が出る。その '?' を 0 と読むと下の判定が
+# 「スループットが減った」と言う — **測定の失敗を測定結果として narrate すること**だ。
+# 失敗したら理由を RUN1_ERR に入れ、tps の位置を空にしたまま返す。
+# 理由は**ファイルに**残す。run1 は $(...) の中で呼ばれるのでサブシェルであり、
+# そこで変数に入れても呼び出し側には残らない — このラボですでに経験した落とし穴だ
+# (最初の版で実際に「理由:」の行が丸ごと空だった)。
 RUN1_ERRF="${TMPDIR:-/tmp}/m4run1err.$$"
 run1() {
   local th="$1" lua="${2:-$LUA}" out res
@@ -151,136 +151,136 @@ run1() {
     /99th percentile:/  { p=$NF }
     END { printf "%s|%s|%s|%s", tps, a, p, m }')
   case "$res" in
-    # 'unable to connect ... aborting' 보다 'error 1040: Too many connections' 가 먼저다 —
-    # 앞엣것은 증상이고 뒤엣것이 사유다. 고칠 수 있는 쪽을 보여준다.
+    # 'unable to connect ... aborting' より 'error 1040: Too many connections' が先だ —
+    # 前者は症状で後者が理由だ。直せるほうを見せる。
     #
-    # 그리고 **가장 거짓말 같은 메시지를 먼저 잡는다.** 서술자가 바닥나면 sysbench 는
+    # そして**最も嘘くさいメッセージを先に捕まえる。** ディスクリプタが尽きると sysbench は
     #   FATAL: Cannot find benchmark '...oltp_read_write.lua': no such ... file or module
-    # 을 낸다. 워커 스레드마다 lua 를 다시 여는데 그 open 이 EMFILE 로 실패한 것이라,
-    # **파일은 멀쩡한데 "없다"고 말한다.** 실측: 1024스레드에서 ulimit -n 1088·1400 이면
-    # 이 메시지가 나오고 2304 면 사라진다. 그대로 보여주면 파일을 찾으러 가게 된다.
+    # を出す。ワーカースレッドごとに lua を開き直すが、その open が EMFILE で失敗したものなので、
+    # **ファイルは無事なのに「ない」と言う。** 実測: 1024スレッドで ulimit -n 1088・1400 だと
+    # このメッセージが出て、2304 なら消える。そのまま見せるとファイルを探しに行くことになる。
     #
-    # 'Worker threads failed to initialize within 30 seconds' 는 **늘릴 수 없는 벽**이다.
-    # sysbench 1.0 에 --thread-init-timeout 같은 옵션이 없고 30 이 코드에 박혀 있다
-    # (`sysbench --help` 에 timeout 류가 하나도 없고, 바이너리에 형식 문자열만 있다).
-    # 그러니 "올려라"가 아니라 **초기화 일감을 줄여라**가 유일한 조언이다.
+    # 'Worker threads failed to initialize within 30 seconds' は**伸ばせない壁**だ。
+    # sysbench 1.0 には --thread-init-timeout のようなオプションがなく 30 がコードに埋め込まれている
+    # (`sysbench --help` に timeout 系が一つもなく、バイナリに書式文字列があるだけだ)。
+    # だから「上げろ」ではなく**初期化の仕事量を減らせ**が唯一の助言だ。
     "|"*) { if echo "$out" | grep -q "failed to initialize within"; then
-              echo "FATAL: 워커 초기화가 30초를 넘겼다 — sysbench 1.0 에는 이 30초를 늘리는 옵션이 없다(코드 고정). 준비문 약 $(( ${PER:-0} * th ))개(스레드당 ${PER:-?}개 × ${th})를 그 안에 다 잡아야 한다. TABLES 를 줄여라(스레드당 9×tables+1)"
+              echo "FATAL: ワーカー初期化が 30秒を超えた — sysbench 1.0 にはこの 30秒を伸ばすオプションがない(コード固定)。プリペアドステートメント約 $(( ${PER:-0} * th ))個(スレッドあたり ${PER:-?}個 × ${th})をその間に全部確保しなければならない。TABLES を減らすこと(スレッドあたり 9×tables+1)"
             fi
             if echo "$out" | grep -q "Cannot find benchmark" && [ -f "$lua" ]; then
-              echo "FATAL: '$lua' 가 없다고 하지만 파일은 있다 — 파일 서술자 고갈(EMFILE)이다. ulimit -n 을 올려라"
+              echo "FATAL: '$lua' がないと言うがファイルはある — ファイルディスクリプタの枯渇(EMFILE)だ。ulimit -n を上げること"
             fi
             echo "$out" | grep -iE '^(FATAL|ERROR).*error [0-9]+' | head -1
             echo "$out" | grep -iE '^(FATAL|ERROR)' | head -1
-            echo "sysbench 가 결과를 내지 않았다"; } | grep -m1 . > "$RUN1_ERRF";;
+            echo "sysbench が結果を出さなかった"; } | grep -m1 . > "$RUN1_ERRF";;
   esac
   echo "$res"
 }
 
 BP=$(q "SELECT round(@@innodb_buffer_pool_size/1024/1024)")
-echo "§M-4 / M-6 / M-7 의 MySQL/InnoDB 판"
+echo "§M-4 / M-6 / M-7 の MySQL/InnoDB 版"
 echo "  MySQL $V / CPU $(nproc 2>/dev/null || echo '?') / buffer pool ${BP}MB"
-echo "  sysbench oltp_read_write, ${TABLES}테이블 × ${TSIZE}행, 조건당 ${SECS}초"
-# 실제로 쓰는 목록을 찍는다 — 예전에 THREADS 가 무시되던 때, 무시됐다는 사실이
-# 출력 어디에도 없어서 스윕이 잘린 표가 정상처럼 보였다.
-want 1 && echo "  ① 스레드 스윕: $THREADS"
-echo "  현재 내구성: flush_log_at_trx_commit=$F0 / sync_binlog=$S0 / redo=$((R0/1024/1024))MB"
+echo "  sysbench oltp_read_write, ${TABLES}テーブル × ${TSIZE}行, 条件あたり ${SECS}秒"
+# 実際に使うリストを出力する — 以前 THREADS が無視されていたとき、無視されたという事実が
+# 出力のどこにもなく、スイープが切れた表が正常に見えた。
+want 1 && echo "  ① スレッドスイープ: $THREADS"
+echo "  現在の耐久性: flush_log_at_trx_commit=$F0 / sync_binlog=$S0 / redo=$((R0/1024/1024))MB"
 echo
 
 # ══════════════════════════════════════════════════════════════════════
 if want 1; then
-echo "── ① M-4 대기열 이론 — 무릎이 어디인가 ──"
+echo "── ① M-4 待ち行列理論 — 膝はどこか ──"
 echo
-# **돌리기 전에 붙을 수 있는지 본다.** sysbench 는 스레드마다 연결을 하나 연다.
-# max_connections(기본 151)를 넘으면 error 1040 으로 아예 못 붙고, 그 칸은 빈 줄이 된다.
-# 실측: CPU 32 장비에서 THREADS=... 256 512 를 줬더니 128 까지 재고 256·512 는 '?' 였다.
-# 2분을 다 쓰고 나서야 알게 되는 일이라, 먼저 재고 먼저 말한다.
-# '직전 대비 배수' 두 열은 **스레드를 두 배로 올렸다**는 전제 위에 있다. 목록이
-# 두 배씩이 아니면 그 열은 비교 가능한 값이 아닌데, 표는 똑같이 생겨서 그냥 읽힌다.
+# **回す前に接続できるかを見る。** sysbench はスレッドごとに接続を一つ開く。
+# max_connections(デフォルト 151)を超えると error 1040 でそもそも接続できず、その欄は空行になる。
+# 実測: CPU 32 の機械で THREADS=... 256 512 を与えたら 128 まで測り、256・512 は '?' だった。
+# 2分を使い切ってからやっと分かることなので、先に測って先に伝える。
+# 「直前比の倍率」の二列は**スレッドを倍にした**という前提の上にある。リストが
+# 倍々でなければその列は比較可能な値ではないのに、表は同じ見た目なのでそのまま読まれてしまう。
 if ! echo "$THREADS" | awk '{ for(i=2;i<=NF;i++) if ($i != $(i-1)*2) exit 1 }'; then
-  echo "  [주의] 스레드 목록이 2배씩이 아니다 — '직전 TPS×/지연×' 두 열은 **두 배씩 올릴 때**를"
-  echo "  전제로 한 값이라, 이 목록에서는 칸마다 의미가 다르다. 무릎 판정도 그만큼 느슨하게 읽어라."
+  echo "  [注意] スレッドリストが倍々ではない — 「直前TPS×/遅延×」の二列は**倍々に上げるとき**を"
+  echo "  前提にした値なので、このリストでは欄ごとに意味が違う。膝の判定もその分ゆるく読むこと。"
   echo
 fi
-# 못 재는 칸은 **목록에서 지운다.** 빈 줄을 남기면 아래 판정이 그걸 0 으로 읽는다.
-trim_threads() {   # $1 = 허용 최대 스레드
+# 測れない欄は**リストから消す。** 空行を残すと下の判定がそれを 0 と読む。
+trim_threads() {   # $1 = 許容最大スレッド数
   local cap="$1" keep="" drop="" th
   for th in $THREADS; do
     if [ "$th" -le "$cap" ]; then keep="$keep $th"; else drop="$drop $th"; fi
   done
-  echo "     **잴 수 없는 칸을 목록에서 뺀다:${drop:- (없음)}**"
+  echo "     **測れない欄をリストから外す:${drop:- (なし)}**"
   THREADS="${keep# }"
-  [ -z "$THREADS" ] && { echo "  [중단] 남는 칸이 없다."; exit 1; }
-  echo "     이번 스윕: $THREADS"
+  [ -z "$THREADS" ] && { echo "  [中断] 残る欄がない。"; exit 1; }
+  echo "     今回のスイープ: $THREADS"
 }
 MAXTH=$(echo "$THREADS" | tr ' ' '\n' | sort -n | tail -1)
 
-# **이 벽은 서버가 아니라 클라이언트에 있다.** sysbench 는 스레드마다 소켓을 하나 여는데
-# 그 프로세스의 파일 서술자 한도(ulimit -n, 리눅스 기본 soft 1024)를 넘으면
+# **この壁はサーバーではなくクライアントにある。** sysbench はスレッドごとにソケットを一つ開くが
+# そのプロセスのファイルディスクリプタ上限(ulimit -n、Linux デフォルト soft 1024)を超えると
 #   FATAL: error 2004: Can't create TCP/IP socket (24)
-# 가 난다 — 24 는 EMFILE(Too many open files)이다. SQL 로는 못 고친다.
-# bash 는 soft 를 hard 까지 올릴 수 있으므로 여기서 올린다.
-# (개발 컨테이너는 soft 가 20000 이라 이 벽이 안 보였다 — **내 환경이 더 관대해서
-#  못 잡은 결함**이다. 그래서 값을 재서 말한다.)
+# が出る — 24 は EMFILE(Too many open files)だ。SQL では直せない。
+# bash は soft を hard まで上げられるのでここで上げる。
+# (開発コンテナは soft が 20000 なのでこの壁が見えなかった — **自分の環境が寛大だったせいで
+#  捕まえられなかった欠陥**だ。だから値を測って伝える。)
 FD_S=$(ulimit -Sn 2>/dev/null); FD_H=$(ulimit -Hn 2>/dev/null)
-# **스레드당 하나로는 모자란다.** 워커는 소켓 하나 말고 lua 스크립트도 따로 연다.
-# 실측(1024스레드): soft 1088·1400 은 실패하고 2304 에서 그 실패가 사라졌다.
-# 그래서 2배 + 여유로 잡는다. 처음엔 MAXTH+64 로 잡았다가 1024 에서 또 걸렸다.
+# **スレッドあたり一つでは足りない。** ワーカーはソケット一つの他に lua スクリプトも別に開く。
+# 実測(1024スレッド): soft 1088・1400 は失敗し、2304 でその失敗が消えた。
+# だから 2倍 + 余裕で取る。最初は MAXTH+64 で取って 1024 でまた引っかかった。
 NEEDFD=$(( MAXTH * 2 + 256 ))
 if [ "${FD_S:-unlimited}" != "unlimited" ] && [ "${FD_S:-0}" -lt "$NEEDFD" ]; then
-  echo "  ulimit -n(soft)=$FD_S 인데 이 스윕의 최대 스레드는 ${MAXTH} 다 — 소켓을 못 연다(error 2004 / errno 24)."
+  echo "  ulimit -n(soft)=$FD_S なのにこのスイープの最大スレッドは ${MAXTH} だ — ソケットを開けない(error 2004 / errno 24)。"
   if [ "${FD_H:-0}" = "unlimited" ] || [ "${FD_H:-0}" -ge "$NEEDFD" ]; then
     ulimit -n "$NEEDFD" 2>/dev/null
     FD_S=$(ulimit -Sn 2>/dev/null)
   fi
   if [ "${FD_S:-unlimited}" = "unlimited" ] || [ "${FD_S:-0}" -ge "$NEEDFD" ]; then
-    echo "  → 이 프로세스에서만 ${FD_S} 로 올렸다(hard=${FD_H}). 셸을 나가면 원래대로다."
+    echo "  → このプロセスでだけ ${FD_S} に上げた(hard=${FD_H})。シェルを出れば元通りだ。"
   else
-    echo "  → hard 한도(${FD_H})가 모자라 못 올린다. 이건 **서버가 아니라 이 셸**의 한도다:"
-    echo "     ulimit -n $NEEDFD   # hard 가 허락하면 즉시"
-    echo "     또는 /etc/security/limits.conf 에 nofile 을 올리고 다시 로그인"
+    echo "  → hard 上限(${FD_H})が足りず上げられない。これは**サーバーではなくこのシェル**の上限だ:"
+    echo "     ulimit -n $NEEDFD   # hard が許せば即座に"
+    echo "     または /etc/security/limits.conf で nofile を上げて再ログイン"
     trim_threads "$(( (${FD_S:-256} - 256) / 2 ))"
     MAXTH=$(echo "$THREADS" | tr ' ' '\n' | sort -n | tail -1)
   fi
   echo
 fi
 
-# 워커 하나에 연결 하나가 원칙이지만 **앞 칸의 연결이 다 닫히기 전에 다음 칸이 시작된다.**
-# 실측: 1024스레드 칸에서 Max_used_connections 가 1201 까지 갔다(상한 1200 에 막혔다).
-# 그래서 25% + 50 을 얹는다. 이 스크립트 자신의 mysql 호출 몫도 여기 들어 있다.
+# ワーカー一つに接続一つが原則だが、**前の欄の接続が全部閉じる前に次の欄が始まる。**
+# 実測: 1024スレッドの欄で Max_used_connections が 1201 まで行った(上限 1200 で詰まった)。
+# だから 25% + 50 を上乗せする。このスクリプト自身の mysql 呼び出し分もここに含まれる。
 NEED=$(( MAXTH + MAXTH / 4 + 50 ))
 if [ "${MC0:-0}" -lt "$NEED" ]; then
-  echo "  max_connections=$MC0 인데 이 스윕의 최대 스레드는 ${MAXTH} 다 — 그대로면 못 붙는다(error 1040)."
+  echo "  max_connections=$MC0 なのにこのスイープの最大スレッドは ${MAXTH} だ — このままでは接続できない(error 1040)。"
   q "SET GLOBAL max_connections=$NEED" >/dev/null 2>&1
   MCN=$(q "SELECT @@max_connections")
   if [ "${MCN:-0}" -ge "$NEED" ]; then
     MC_RAISED=1
-    echo "  → 이 실행 동안만 ${MCN} 로 올렸다(끝나면 ${MC0} 로 되돌린다)."
+    echo "  → この実行の間だけ ${MCN} に上げた(終わったら ${MC0} に戻す)。"
   elif [ "${MCN:-0}" -gt "${MC0:-0}" ]; then
-    # **오른 건 올랐는데 원하는 만큼은 아니다.** MySQL 은 open_files_limit 이 모자라면
-    # max_connections 를 말없이 깎아서 받는다. 이걸 '권한 부족'이라고 말하면
-    # 고칠 수 없는 조언이 된다 — 되읽은 값이 그 구분을 준다.
-    echo "  → 서버가 ${MCN} 까지만 받았다(요청 ${NEED}). 권한 문제가 아니라 **서버가 깎은 것**이다."
-    echo "     open_files_limit=$(q "SELECT @@open_files_limit") 이 흔한 원인이다 —"
-    echo "     연결마다 파일 서술자가 필요하다. 늘리려면 mysqld 의 open_files_limit 을 올려라(재기동)."
+    # **上がることは上がったが望んだほどではない。** MySQL は open_files_limit が足りないと
+    # max_connections を黙って削って受け入れる。これを「権限不足」と言うと
+    # 直しようのない助言になる — 読み直した値がその区別を与える。
+    echo "  → サーバーが ${MCN} までしか受け入れなかった(要求 ${NEED})。権限の問題ではなく**サーバーが削った**のだ。"
+    echo "     open_files_limit=$(q "SELECT @@open_files_limit") がよくある原因だ —"
+    echo "     接続ごとにファイルディスクリプタが必要だ。増やすには mysqld の open_files_limit を上げること(再起動)。"
     MC_RAISED=1
     trim_threads "$(( (MCN - 50) * 4 / 5 ))"
     MAXTH=$(echo "$THREADS" | tr ' ' '\n' | sort -n | tail -1)
   else
-    echo "  → 올리지 못했다(권한 부족일 수 있다: SYSTEM_VARIABLES_ADMIN)."
-    echo "     전부 재려면 서버에서 먼저:  SET GLOBAL max_connections=$NEED;"
+    echo "  → 上げられなかった(権限不足かもしれない: SYSTEM_VARIABLES_ADMIN)。"
+    echo "     全部測るにはサーバーで先に:  SET GLOBAL max_connections=$NEED;"
     trim_threads "$(( (${MC0:-0} - 50) * 4 / 5 ))"
     MAXTH=$(echo "$THREADS" | tr ' ' '\n' | sort -n | tail -1)
   fi
   echo
 fi
-# 첫 줄을 버릴 워밍업 한 번. 스윕의 첫 칸은 버퍼 풀이 차가워서 혼자 느리게 나오고,
-# 그러면 '직전 대비 배수' 열의 두 번째 줄이 터무니없이 커진다(실측: SECS=5 에서
-# 1스레드 18.77 tps · max 2,007ms → 2스레드 배수 12.15x). 배수로 무릎을 짚는 표라
-# 그 한 칸이 열 전체의 의미를 흔든다.
+# 最初の行を捨てるためのウォームアップを一回。スイープの最初の欄はバッファプールが冷えていて一人だけ遅く出て、
+# そうなると「直前比の倍率」列の二行目がとんでもなく大きくなる(実測: SECS=5 で
+# 1スレッド 18.77 tps · max 2,007ms → 2スレッドの倍率 12.15x)。倍率で膝を指す表なので
+# その一欄が列全体の意味を揺るがす。
 #
-# 그리고 이 워밍업에서 **스레드 하나가 준비문을 몇 개 잡는지 잰다.** 추정하지 않는다 —
-# --tables 에 따라 달라지고, 틀리면 아래 상한 계산이 통째로 틀린다.
+# そしてこのウォームアップで**スレッド一つがプリペアドステートメントを何個確保するかを測る。** 推定しない —
+# --tables によって変わり、間違えると下の上限計算が丸ごと間違う。
 WARM_TH=4
 run1 "$WARM_TH" >/dev/null 2>&1 &
 WARMPID=$!
@@ -291,56 +291,56 @@ while kill -0 "$WARMPID" 2>/dev/null; do
   sleep 1
 done
 wait "$WARMPID" 2>/dev/null
-# 실측(--tables=4): 32스레드에서 Prepared_stmt_count 1184 → 스레드당 **37** 이고,
-# 그것이 9×tables+1 과 정확히 맞는다. 표본이 스레드가 다 붙기 전에 찍힐 수 있으므로
-# **작게 나오면 그 모양을 바닥으로 쓴다** — 적게 잡으면 상한을 적게 올려 또 죽는다.
+# 実測(--tables=4): 32スレッドで Prepared_stmt_count 1184 → スレッドあたり **37** で、
+# それが 9×tables+1 と正確に一致する。標本がスレッドが全部接続する前に取られることがあるので
+# **小さく出たらその式を下限として使う** — 少なく見積もると上限を少なく上げてまた死ぬ。
 PER=$(( (PSMAX + WARM_TH - 1) / WARM_TH ))
 FLOORPS=$(( 9 * TABLES + 1 ))
 [ "$PER" -lt "$FLOORPS" ] && PER="$FLOORPS"
 
-NEEDPS=$(( MAXTH * PER * 12 / 10 + 500 ))   # 20% 여유 — 올리는 건 상한일 뿐 할당이 아니다
+NEEDPS=$(( MAXTH * PER * 12 / 10 + 500 ))   # 20% の余裕 — 上げるのは上限にすぎず割り当てではない
 if [ "${MPS0:-0}" -lt "$NEEDPS" ]; then
-  echo "  max_prepared_stmt_count=$MPS0 인데 이 스윕은 최대 ${MAXTH}스레드 × ${PER}개 = 약 $(( MAXTH * PER ))개가 필요하다"
-  echo "  (스레드당 ${PER}개는 워밍업에서 **재서** 얻은 값이다 — tables=${TABLES})."
-  echo "  그대로면 붙기는 해도 준비 단계에서 죽는다(FATAL: mysql_stmt_prepare() failed)."
+  echo "  max_prepared_stmt_count=$MPS0 なのにこのスイープは最大 ${MAXTH}スレッド × ${PER}個 = 約 $(( MAXTH * PER ))個が必要だ"
+  echo "  (スレッドあたり ${PER}個はウォームアップで**測って**得た値だ — tables=${TABLES})。"
+  echo "  このままでは接続はできても準備段階で死ぬ(FATAL: mysql_stmt_prepare() failed)。"
   q "SET GLOBAL max_prepared_stmt_count=$NEEDPS" >/dev/null 2>&1
   MPSN=$(q "SELECT @@max_prepared_stmt_count")
   if [ "${MPSN:-0}" -ge "$NEEDPS" ]; then
     MPS_RAISED=1
-    echo "  → 이 실행 동안만 ${MPSN} 로 올렸다(끝나면 ${MPS0} 로 되돌린다)."
+    echo "  → この実行の間だけ ${MPSN} に上げた(終わったら ${MPS0} に戻す)。"
   else
-    echo "  → 올리지 못했다. 전부 재려면 서버에서 먼저:  SET GLOBAL max_prepared_stmt_count=$NEEDPS;"
+    echo "  → 上げられなかった。全部測るにはサーバーで先に:  SET GLOBAL max_prepared_stmt_count=$NEEDPS;"
     trim_threads "$(( (${MPS0:-0} - 200) / PER ))"
   fi
   echo
 fi
 
-# 표 머리는 **사전 점검이 다 끝난 뒤에** 찍는다. 앞에 두면 "…로 올렸다" 같은 줄이
-# 표 안에 끼어 들어가 표처럼 보이지 않는다.
-# 무릎은 절대값이 아니라 **직전 대비 배수**로 보인다 — 스레드를 두 배로 올렸을 때
-# 처리량이 얼마나 따라오고 지연이 얼마나 늘었는가. 그래서 그 두 열을 같이 찍는다.
-# (어느 줄이 무릎인지는 스크립트가 단정하지 않는다. 워크로드마다 기준이 다르다.)
-printf "  %s%10s %9s %9s %9s %11s %11s\n" "$(padr 스레드 8)" "$(padl TPS 10)" "$(padl avg 9)" "$(padl p99 9)" "$(padl max 9)" "$(padl "직전 TPS×" 11)" "$(padl "직전 지연×" 11)"
+# 表のヘッダーは**事前チェックが全部終わった後に**出力する。前に置くと「…に上げた」のような行が
+# 表の中に割り込んで表に見えなくなる。
+# 膝は絶対値ではなく**直前比の倍率**で見える — スレッドを倍にしたとき
+# スループットがどれだけ付いてきて遅延がどれだけ増えたか。だからその二列を一緒に出す。
+# (どの行が膝かはスクリプトが断定しない。ワークロードごとに基準が違う。)
+printf "  %s%10s %9s %9s %9s %11s %11s\n" "$(padr スレッド 8)" "$(padl TPS 10)" "$(padl avg 9)" "$(padl p99 9)" "$(padl max 9)" "$(padl "直前TPS×" 11)" "$(padl "直前遅延×" 11)"
 printf "  %s\n" "--------------------------------------------------------------------------------"
 BEST=0; BESTT=""; PT=""; PA=""; LASTT=""; KNEE=""; FAILED=""; FAILWHY=""; SUCC=""
 for th in $THREADS; do
   IFS='|' read -r T A P M <<<"$(run1 "$th")"
-  # 실패한 칸은 **표에만 남기고 계산에서 뺀다.** 예전에는 빈 값이 0 으로 읽혀
-  # "처리량이 줄었다"는 판정을 만들었다 — 재지 못한 것을 재서 줄었다고 말한 셈이다.
+  # 失敗した欄は**表にだけ残して計算から外す。** 以前は空値が 0 と読まれ
+  # 「スループットが減った」という判定を作った — 測れなかったものを測って減ったと言ったわけだ。
   if [ -z "${T:-}" ]; then
     FAILED="$FAILED $th"
     [ -z "$FAILWHY" ] && FAILWHY=$(cat "$RUN1_ERRF" 2>/dev/null)
-    printf "  %s%10s %9s %9s %9s %11s %11s\n" "$(padr "$th" 8)" "측정실패" "-" "-" "-" "-" "-"
+    printf "  %s%10s %9s %9s %9s %11s %11s\n" "$(padr "$th" 8)" "測定失敗" "-" "-" "-" "-" "-"
     continue
   fi
   awk -v a="${T:-0}" -v b="$BEST" 'BEGIN{exit !(a>b)}' && { BEST="$T"; BESTT="$th"; }
-  # 배수를 **숫자로** 먼저 내고 표시는 그 다음이다. 예전에는 "1.44x" 문자열만 만들어
-  # 찍고 버려서, 무릎에 닿았는지를 스크립트가 판정할 수 없었다.
+  # 倍率を**数値で**先に出し、表示はその後だ。以前は "1.44x" という文字列だけを作って
+  # 出力して捨てていたので、膝に届いたかをスクリプトが判定できなかった。
   RTn=$(awk -v a="${T:-0}" -v b="${PT:-0}" 'BEGIN{ if(b>0) printf "%.4f", a/b; else printf "0" }')
   RAn=$(awk -v a="${A:-0}" -v b="${PA:-0}" 'BEGIN{ if(b>0) printf "%.4f", a/b; else printf "0" }')
   RT=$(awk -v r="$RTn" 'BEGIN{ if(r>0) printf "%.2fx", r; else printf "-" }')
   RA=$(awk -v r="$RAn" 'BEGIN{ if(r>0) printf "%.2fx", r; else printf "-" }')
-  # 무릎 너머의 정의 — 처리량은 거의 안 따라오는데(1.3배 미만) 지연은 크게 는다(1.5배 초과).
+  # 膝の向こうの定義 — スループットはほとんど付いてこないのに(1.3倍未満)遅延は大きく増える(1.5倍超)。
   if [ -z "$KNEE" ] && awk -v t="$RTn" -v a="$RAn" 'BEGIN{exit !(t>0 && a>0 && t<1.3 && a>1.5)}'; then
     KNEE="$th"
   fi
@@ -350,247 +350,247 @@ done
 SUCC="${SUCC# }"
 rm -f "$RUN1_ERRF"
 echo
-# 실패한 칸이 있으면 **그 사실부터** 말한다. 아래 판정은 성공한 칸까지만의 이야기다.
+# 失敗した欄があれば**その事実から**伝える。下の判定は成功した欄までの話だ。
 if [ -n "$FAILED" ]; then
-  echo "  ⚠️ **재지 못한 칸이 있다:${FAILED}**"
-  [ -n "$FAILWHY" ] && echo "     사유: $FAILWHY"
-  # 한 칸도 못 쟀으면 '어디까지의 이야기'라는 말 자체가 성립하지 않는다.
-  # 그냥 두면 "아래 판정은 ? 까지만의 이야기다" 가 찍혔다.
+  echo "  ⚠️ **測れなかった欄がある:${FAILED}**"
+  [ -n "$FAILWHY" ] && echo "     理由: $FAILWHY"
+  # 一欄も測れなかったら「どこまでの話」という言い方自体が成り立たない。
+  # そのままにしたら「下の判定は ? までの話だ」と出た。
   if [ -n "$LASTT" ]; then
-    echo "     아래 판정은 ${LASTT} 까지만의 이야기다 — 빈 칸을 '처리량이 줄었다'로 읽으면 안 된다."
+    echo "     下の判定は ${LASTT} までの話だ — 空欄を「スループットが減った」と読んではいけない。"
   else
-    echo "     **판정할 칸이 남지 않았다.**"
+    echo "     **判定する欄が残らなかった。**"
   fi
   echo
 fi
 if [ -z "$BESTT" ]; then
-  echo "  [중단] 한 칸도 재지 못했다."
+  echo "  [中断] 一欄も測れなかった。"
 else
-echo "  최대 TPS 는 스레드 ${BESTT} 에서 나왔다 (CPU $(nproc 2>/dev/null || echo '?')개)."
-# 스윕의 **마지막 칸**에서 최대가 나왔다면 그건 '무릎이 거기'가 아니라 **아직 안 왔다**는 뜻이다.
-# 그 구분을 안 하면 "무릎은 64" 라는 결론이 스윕 길이에서 나온 것이 되어 버린다.
-# 다음 목록은 **성공한 칸들에 이어서** 만든다. 처음엔 THREADS 뒤에 LASTT 의 2·4·8배를
-# 그냥 붙였더니, 실패한 칸이 섞인 목록에서 `1 2 4 256 8 16 32` 같은 순서 뒤엉킨 제안이 나왔다.
+echo "  最大 TPS はスレッド ${BESTT} で出た (CPU $(nproc 2>/dev/null || echo '?')個)。"
+# スイープの**最後の欄**で最大が出たなら、それは「膝がそこ」ではなく**まだ来ていない**という意味だ。
+# その区別をしないと「膝は 64」という結論がスイープの長さから出たものになってしまう。
+# 次のリストは**成功した欄に続けて**作る。最初は THREADS の後ろに LASTT の 2・4・8倍を
+# そのまま付けたら、失敗した欄が混じったリストで `1 2 4 256 8 16 32` のような順序の乱れた提案が出た。
 NEXT=$(awk -v cur="$SUCC" 'BEGIN{
   n=split(cur, a, " "); mx=0
   for(i=1;i<=n;i++){ if(a[i]+0>mx) mx=a[i]+0; s=s (s?" ":"") a[i] }
   for(i=1;i<=3;i++){ mx*=2; s=s" "mx }
   print s }')
 if [ -n "$KNEE" ]; then
-  echo "  **무릎은 스레드 ${KNEE} 에서 넘었다** — 거기서 처리량 배수가 1.3 아래로 떨어지고"
-  echo "  지연 배수가 1.5 를 넘었다."
-  # 무릎이 **잰 마지막 칸**이면 그 뒤가 없다. 조건을 만족한 건 맞지만, 한 칸으로 판정한
-  # 것이라 다음 칸에서 되돌아올 수도 있다. 그 차이를 말해 둔다.
+  echo "  **膝はスレッド ${KNEE} で越えた** — そこでスループット倍率が 1.3 を下回り"
+  echo "  遅延倍率が 1.5 を超えた。"
+  # 膝が**測った最後の欄**ならその後がない。条件を満たしたのは確かだが、一欄で判定した
+  # ものなので次の欄で戻るかもしれない。その違いを伝えておく。
   if [ "$KNEE" = "$LASTT" ]; then
-    echo "  다만 그 줄이 **잰 마지막 칸**이다 — 조건은 만족했지만 한 칸짜리 근거다."
-    echo "  한 칸 더 재서 확인하라:  THREADS=\"$NEXT\" $0"
+    echo "  ただしその行は**測った最後の欄**だ — 条件は満たしたが一欄だけの根拠だ。"
+    echo "  もう一欄測って確認すること:  THREADS=\"$NEXT\" $0"
   fi
 elif [ -n "$FAILED" ]; then
-  echo "  ⚠️ **잰 칸 중 마지막(${LASTT})에서 최대가 나왔다 — 무릎에 닿지 못했다.**"
-  echo "  그런데 못 늘린 이유는 스윕이 짧아서가 아니라 **위의 측정 실패** 때문이다."
-  echo "  먼저 그 사유를 고쳐야 한다 — 그 전에는 이 표로 무릎을 말할 수 없다."
+  echo "  ⚠️ **測った欄のうち最後(${LASTT})で最大が出た — 膝に届かなかった。**"
+  echo "  ところが伸ばせなかった理由はスイープが短いからではなく**上の測定失敗**のせいだ。"
+  echo "  まずその理由を直さなければならない — それまではこの表で膝を語れない。"
 elif [ "$BESTT" = "$LASTT" ]; then
-  echo "  ⚠️ **스윕의 마지막 칸에서 최대가 나왔다 — 무릎에 닿지 못했다.**"
-  echo "  이 표로는 '무릎이 ${LASTT}' 라고 말할 수 없다. 그건 측정이 아니라 **스윕 길이**다."
-  echo "  더 늘려서 다시 재라:  THREADS=\"$NEXT\" $0"
+  echo "  ⚠️ **スイープの最後の欄で最大が出た — 膝に届かなかった。**"
+  echo "  この表では「膝は ${LASTT}」とは言えない。それは測定ではなく**スイープの長さ**だ。"
+  echo "  さらに伸ばして測り直すこと:  THREADS=\"$NEXT\" $0"
 else
-  echo "  처리량이 ${BESTT} 이후 줄긴 했지만, '처리량 정체 + 지연 급증' 조건을 만족한 줄은 없다."
-  echo "  **무릎을 이 표로 짚을 수 없다** — 조건당 ${SECS}초가 짧아 흔들렸을 수 있다(SECS 를 올려 보라)."
+  echo "  スループットは ${BESTT} 以降減りはしたが、「スループット停滞 + 遅延急増」の条件を満たした行はない。"
+  echo "  **膝をこの表では指せない** — 条件あたり ${SECS}秒が短くて揺れたのかもしれない(SECS を上げてみること)。"
 fi
 fi
 echo
-echo "  읽는 법 — **오른쪽 두 열이 무릎을 가리킨다.** 스레드를 두 배로 올렸을 때"
-echo "   'TPS× 는 1 에 가까워지는데 지연× 는 2 에 가까워지는' 줄부터가 무릎 너머다."
-echo "   위 판정은 **TPS× < 1.3 이면서 지연× > 1.5** 인 첫 줄을 무릎으로 본 것이다."
-echo "   거기서부터는 더 넣은 동시성이 처리량이 아니라 **대기열 길이**로만 간다."
+echo "  読み方 — **右の二列が膝を指す。** スレッドを倍にしたとき"
+echo "   「TPS× は 1 に近づくのに遅延× は 2 に近づく」行から先が膝の向こうだ。"
+echo "   上の判定は **TPS× < 1.3 かつ 遅延× > 1.5** の最初の行を膝とみなしたものだ。"
+echo "   そこから先は追加した同時実行がスループットではなく**待ち行列の長さ**にだけ回る。"
 echo
-# 여기에는 "TPS 는 꺾이는 대신 **포화**한다" 가 박혀 있었다. 짧은 스윕(…64)에서는
-# 늘 맞는 말이었는데, 1→2048 까지 밀어 보니 **실제로 꺾였다**(실측 CPU 32:
-# 최대 4,959 → 마지막 2,431, -51%). 표가 꺾였다고 말하는데 해설은 포화라고 말했다.
-# 꺾였는지 아닌지는 표가 안다 — 최대와 마지막을 견준다.
+# ここには「TPS は折れる代わりに**飽和**する」が決め打ちされていた。短いスイープ(…64)では
+# いつも正しかったが、1→2048 まで押してみると**実際に折れた**(実測 CPU 32:
+# 最大 4,959 → 最後 2,431, -51%)。表は折れたと言うのに解説は飽和だと言っていた。
+# 折れたかどうかは表が知っている — 最大と最後を比べる。
 FALLPCT=$(awk -v b="${BEST:-0}" -v l="${PT:-0}" 'BEGIN{ if(b>0) printf "%.0f", (b-l)*100/b; else printf "0" }')
-echo "   pgbench(tpcb-like)에서는 4→8 에서 **TPS 가 실제로 줄었다.**"
+echo "   pgbench(tpcb-like)では 4→8 で **TPS が実際に減った。**"
 if [ -z "${BESTT:-}" ]; then
-  echo "   여기서는 잰 것이 없어 비교할 수 없다."
+  echo "   ここでは測ったものがなく比較できない。"
 elif [ "${FALLPCT:-0}" -ge 10 ]; then
-  echo "   여기서도 꺾였다 — 최대 ${BEST}(스레드 ${BESTT}) 에서 마지막 ${PT}(스레드 ${LASTT}) 로 **${FALLPCT}%** 내려왔다."
-  echo "   짧은 스윕에서는 이게 안 보인다. 포화처럼 보이는 구간이 먼저 오기 때문이다 —"
-  echo "   oltp_read_write 는 14문장 중 10이 읽기라 버퍼 풀에서 끝나고, 그 사이 CPU 가"
-  echo "   비는 순간을 추가 스레드가 메운다. 그 여유가 다 차야 비로소 꺾인다."
+  echo "   ここでも折れた — 最大 ${BEST}(スレッド ${BESTT}) から最後の ${PT}(スレッド ${LASTT}) へ **${FALLPCT}%** 下がった。"
+  echo "   短いスイープではこれが見えない。飽和のように見える区間が先に来るからだ —"
+  echo "   oltp_read_write は 14文のうち 10 が読みなのでバッファプールで終わり、その間 CPU が"
+  echo "   空く瞬間を追加スレッドが埋める。その余裕が全部埋まってはじめて折れる。"
 else
-  # 최대가 곧 마지막 칸이면 "대비 0% 낮다" 는 하나 마나 한 말이다 — 아직 그 구간에
-  # 가지도 않은 것이다. 두 경우를 갈라서 말한다.
+  # 最大がすなわち最後の欄なら「比べて 0% 低い」は言っても仕方のない話だ — まだその区間に
+  # 行ってもいないのだ。二つの場合を分けて伝える。
   if [ "${BESTT:-}" = "${LASTT:-}" ]; then
-    echo "   여기서는 안 꺾였다 — 아니, **최대가 곧 마지막 칸이라 꺾이는 구간에 가지도 않았다.**"
+    echo "   ここでは折れなかった — いや、**最大がすなわち最後の欄なので折れる区間に行ってもいない。**"
   else
-    echo "   여기서는 안 꺾였다 — 최대 ${BEST}(스레드 ${BESTT}) 대비 마지막이 ${FALLPCT}% 낮을 뿐이다."
+    echo "   ここでは折れなかった — 最大 ${BEST}(スレッド ${BESTT}) に比べて最後が ${FALLPCT}% 低いだけだ。"
   fi
-  echo "   oltp_read_write 는 14문장 중 10이 읽기라 버퍼 풀에서 끝나고, 그 사이 CPU 가"
-  echo "   비는 순간이 있어 스레드를 더 넣으면 그 틈을 메운다. 그래서 **포화**한다."
-  echo "   다만 **스윕이 짧아서 안 꺾인 것일 수도 있다** — 더 밀면 꺾이는 구간이 나온다."
+  echo "   oltp_read_write は 14文のうち 10 が読みなのでバッファプールで終わり、その間 CPU が"
+  echo "   空く瞬間があり、スレッドを増やすとその隙間を埋める。だから**飽和**する。"
+  echo "   ただし**スイープが短くて折れなかっただけかもしれない** — さらに押せば折れる区間が出る。"
 fi
-echo "   어느 쪽이든 그 뒤로도 **지연은 계속 는다.**"
-echo "   → **무릎은 코어 수가 아니라 '한 트랜잭션이 CPU 를 붙잡는 비율'이 정한다.**"
-echo "     '커넥션 풀 = 코어 수 × N' 같은 고정 규칙이 위험한 이유다 — 워크로드마다 답이 다르다."
-echo "     그리고 **TPS 만 보면 무릎을 못 찾는다.** 포화 구간에서 TPS 는 계속 최고치이기 때문이다."
+echo "   どちらにせよその後も**遅延は増え続ける。**"
+echo "   → **膝はコア数ではなく「一つのトランザクションが CPU を握っている割合」が決める。**"
+echo "     「コネクションプール = コア数 × N」のような固定ルールが危険な理由だ — ワークロードごとに答えが違う。"
+echo "     そして **TPS だけを見ると膝を見つけられない。** 飽和区間では TPS がずっと最高値だからだ。"
 echo
-echo "   **max 열도 보라.** 평균과 p99 가 완만하게 늘어도 max 는 따로 논다 —"
-echo "   Millsap 의 미계상 시간이 거기 숨는다(③에서 정면으로 다룬다)."
+echo "   **max 列も見ること。** 平均と p99 が緩やかに増えても max は別の動きをする —"
+echo "   Millsap の未計上時間がそこに隠れる(③で正面から扱う)。"
 echo
 fi
 
 # ══════════════════════════════════════════════════════════════════════
 if want 2; then
-echo "── ② M-6 커밋 비용 — PostgreSQL 은 하나, MySQL 은 **둘**을 내린다 ──"
+echo "── ② M-6 コミットのコスト — PostgreSQL は一つ、MySQL は**二つ**をフラッシュする ──"
 echo
-echo "  PostgreSQL 의 synchronous_commit 은 WAL 하나를 내리느냐다."
-echo "  MySQL 은 커밋마다 **redo 와 binlog 두 군데**에 fsync 할 수 있다. 그래서 2×2 다."
-echo "    innodb_flush_log_at_trx_commit: 1=커밋마다 redo fsync, 2=OS 캐시까지만"
-echo "    sync_binlog: 1=커밋마다 binlog fsync, 0=OS 에 맡김"
+echo "  PostgreSQL の synchronous_commit は WAL 一つをフラッシュするかどうかだ。"
+echo "  MySQL はコミットごとに **redo と binlog の二か所**に fsync できる。だから 2×2 だ。"
+echo "    innodb_flush_log_at_trx_commit: 1=コミットごとに redo fsync, 2=OS キャッシュまで"
+echo "    sync_binlog: 1=コミットごとに binlog fsync, 0=OS に任せる"
 echo
-printf "  %s%s%12s %10s %10s\n" "$(padr "redo fsync" 14)" "$(padr "binlog fsync" 16)" "$(padl TPS 12)" "$(padl p99 10)" "$(padl 배수 10)"
+printf "  %s%s%12s %10s %10s\n" "$(padr "redo fsync" 14)" "$(padr "binlog fsync" 16)" "$(padl TPS 12)" "$(padl p99 10)" "$(padl 倍率 10)"
 printf "  %s\n" "----------------------------------------------------------------------"
 BASE=""; FAIL2=""
 for combo in "1:1" "1:0" "2:1" "2:0"; do
   F="${combo%%:*}"; S="${combo##*:}"
   q "SET GLOBAL innodb_flush_log_at_trx_commit=$F; SET GLOBAL sync_binlog=$S" >/dev/null
   IFS='|' read -r T A P M <<<"$(run1 8)"
-  # ①에서 고친 것과 같은 구멍이 ②③에도 있었다 — 실패하면 T 가 비고, 아래 배수 계산이
-  # 빈 값을 0 으로 읽어 "redo 만 꺼서 배, binlog 만 꺼서 배" 처럼 숫자 없는 문장을 찍는다.
+  # ①で直したのと同じ穴が②③にもあった — 失敗すると T が空になり、下の倍率計算が
+  # 空値を 0 と読んで「redo だけ切って倍、binlog だけ切って倍」のような数字のない文を出す。
   [ -z "${T:-}" ] && FAIL2="$FAIL2 ${F}/${S}"
   [ -z "$BASE" ] && BASE="$T"
-  # 문장을 표에서 만들려면 값을 남겨야 한다. 조합별 TPS 를 보관한다.
+  # 文を表から作るには値を残す必要がある。組み合わせごとの TPS を保管する。
   case "$combo" in 1:1) C11="$T";; 1:0) C10="$T";; 2:1) C21="$T";; 2:0) C20="$T";; esac
-  [ "$F" = 1 ] && FL="켬 (=1)" || FL="끔 (=2)"
-  [ "$S" = 1 ] && SL="켬 (=1)" || SL="끔 (=0)"
+  [ "$F" = 1 ] && FL="オン (=1)" || FL="オフ (=2)"
+  [ "$S" = 1 ] && SL="オン (=1)" || SL="オフ (=0)"
   printf "  %s%s%12s %10s %10s\n" "$(padr "$FL" 14)" "$(padr "$SL" 16)" "${T:-?}" "${P:-?}" \
     "$(awk -v a="${T:-0}" -v b="${BASE:-0}" 'BEGIN{ if(b>0) printf "%.2fx", a/b }')"
 done
 restore
 echo
-# **어느 쪽이 더 비싼지는 재서 말한다.** "binlog 쪽이 더 비싼 게 보통"이라고 박아 뒀는데,
-# 실측에서 redo 쪽이 더 비싼 실행이 나왔다(binlog 만 끄면 1.76배 / redo 만 끄면 2.10배).
-RB=$(awk -v a="${C10:-0}" -v b="${C11:-0}" 'BEGIN{ if(b>0) printf "%.2f", a/b }')   # binlog 만 끔
-RR=$(awk -v a="${C21:-0}" -v b="${C11:-0}" 'BEGIN{ if(b>0) printf "%.2f", a/b }')   # redo 만 끔
+# **どちらが高いかは測って伝える。** 「binlog 側が高いのが普通」と決め打ちしていたが、
+# 実測で redo 側が高い実行が出た(binlog だけ切ると 1.76倍 / redo だけ切ると 2.10倍)。
+RB=$(awk -v a="${C10:-0}" -v b="${C11:-0}" 'BEGIN{ if(b>0) printf "%.2f", a/b }')   # binlog だけオフ
+RR=$(awk -v a="${C21:-0}" -v b="${C11:-0}" 'BEGIN{ if(b>0) printf "%.2f", a/b }')   # redo だけオフ
 RBOTH=$(awk -v a="${C20:-0}" -v b="${C11:-0}" 'BEGIN{ if(b>0) printf "%.2f", a/b }')
 if [ -n "$FAIL2" ]; then
-  echo "  ⚠️ **재지 못한 조합이 있다:${FAIL2}** (flush_log_at_trx_commit/sync_binlog)"
-  echo "     배수를 계산할 수 없다 — 아래 해석은 건너뛴다. 빈 칸을 0 으로 읽으면"
-  echo "     '어느 쪽이 더 비싸다'가 근거 없이 찍힌다."
+  echo "  ⚠️ **測れなかった組み合わせがある:${FAIL2}** (flush_log_at_trx_commit/sync_binlog)"
+  echo "     倍率を計算できない — 下の解釈は飛ばす。空欄を 0 と読むと"
+  echo "     「どちらが高い」が根拠なく出力される。"
   echo
 elif awk -v a="$RB" -v b="$RR" 'BEGIN{exit !(a+0>b+0)}'; then
-  echo "  이 실행에서는 **binlog 쪽이 더 비싸다** — binlog 만 꺼서 ${RB}배, redo 만 꺼서 ${RR}배."
+  echo "  この実行では **binlog 側が高い** — binlog だけ切って ${RB}倍、redo だけ切って ${RR}倍。"
 else
-  echo "  이 실행에서는 **redo 쪽이 더 비싸다** — redo 만 꺼서 ${RR}배, binlog 만 꺼서 ${RB}배."
-  echo "  (binlog 가 더 비싼 경우가 흔하다고들 하지만 이 장비·이 워크로드에서는 반대다.)"
+  echo "  この実行では **redo 側が高い** — redo だけ切って ${RR}倍、binlog だけ切って ${RB}倍。"
+  echo "  (binlog のほうが高い場合が多いとよく言われるが、この機械・このワークロードでは逆だ。)"
 fi
-# "둘 다 꺼도 배수가 작다"고 박아 뒀는데, 11.93배가 나오는 실행이 있었다 —
-# PostgreSQL 의 2.2배보다 **크다.** 크기를 재서 말하고, 그에 맞는 질문을 던진다.
+# 「両方切っても倍率は小さい」と決め打ちしていたが、11.93倍が出る実行があった —
+# PostgreSQL の 2.2倍より**大きい。** 大きさを測って伝え、それに合った問いを投げる。
 if [ -z "$FAIL2" ]; then
-echo "  둘 다 끄면 **${RBOTH}배**다. PostgreSQL 의 synchronous_commit 은 같은 랩에서 2.2배였다"
-echo "  (이 수치는 이 랩의 pgbench 판 실측값이다 — 이번 실행에서 잰 것이 아니다)."
+echo "  両方切ると **${RBOTH}倍**だ。PostgreSQL の synchronous_commit は同じラボで 2.2倍だった"
+echo "  (この数値はこのラボの pgbench 版の実測値だ — 今回の実行で測ったものではない)。"
 echo
 if awk -v a="$RBOTH" 'BEGIN{exit !(a+0 < 3)}'; then
-  echo "  **왜 이렇게 작은가** — 가설 둘을 세우고 둘 다 재 봤다."
+  echo "  **なぜこんなに小さいのか** — 仮説を二つ立て、両方測ってみた。"
 else
-  echo "  **왜 이렇게 큰가** — 배수는 엔진이 아니라 워크로드가 정한다. 가설 둘을 재 봤다."
+  echo "  **なぜこんなに大きいのか** — 倍率はエンジンではなくワークロードが決める。仮説を二つ測ってみた。"
 fi
-echo "   (가) 8스레드라 **그룹 커밋**이 fsync 를 여러 트랜잭션에 나눠 물린다."
-echo "   (나) oltp_read_write 는 14문장 중 10이 **읽기**라, 커밋이 트랜잭션에서 차지하는 몫이 작다."
+echo "   (a) 8スレッドなので**グループコミット**が fsync を複数のトランザクションに分担させる。"
+echo "   (b) oltp_read_write は 14文のうち 10 が**読み**なので、コミットがトランザクションに占める割合が小さい。"
 echo
-printf "  %s%s%12s %12s %10s\n" "$(padr 워크로드 18)" "$(padr 스레드 8)" "$(padl "둘 다 켬" 12)" "$(padl "둘 다 끔" 12)" "$(padl 배수 10)"
+printf "  %s%s%12s %12s %10s\n" "$(padr ワークロード 18)" "$(padr スレッド 8)" "$(padl "両方オン" 12)" "$(padl "両方オフ" 12)" "$(padl 倍率 10)"
 printf "  %s\n" "--------------------------------------------------------------------------"
-for pair in "읽기+쓰기 (기본):8:$LUA" "쓰기만:8:$LUAW" "쓰기만:1:$LUAW"; do
+for pair in "読み+書き (デフォルト):8:$LUA" "書き込みのみ:8:$LUAW" "書き込みのみ:1:$LUAW"; do
   WL="${pair%%:*}"; r="${pair#*:}"; TH="${r%%:*}"; LU="${r##*:}"
   q "SET GLOBAL innodb_flush_log_at_trx_commit=1; SET GLOBAL sync_binlog=1" >/dev/null
   IFS='|' read -r ON _ _ _ <<<"$(run1 "$TH" "$LU")"
   q "SET GLOBAL innodb_flush_log_at_trx_commit=2; SET GLOBAL sync_binlog=0" >/dev/null
   IFS='|' read -r OFF _ _ _ <<<"$(run1 "$TH" "$LU")"
   RM=$(awk -v a="${OFF:-0}" -v b="${ON:-0}" 'BEGIN{ if(b>0) printf "%.2f", a/b }')
-  [ -z "${ON:-}" ] || [ -z "${OFF:-}" ] && FAIL2B="${FAIL2B:-} ${WL}/${TH}스레드"
-  case "$WL:$TH" in "쓰기만:8") W8="$RM";; "쓰기만:1") W1="$RM";; *) RW="$RM";; esac
+  [ -z "${ON:-}" ] || [ -z "${OFF:-}" ] && FAIL2B="${FAIL2B:-} ${WL}/${TH}スレッド"
+  case "$WL:$TH" in "書き込みのみ:8") W8="$RM";; "書き込みのみ:1") W1="$RM";; *) RW="$RM";; esac
   printf "  %s%s%12s %12s %10s\n" "$(padr "$WL" 18)" "$(padr "$TH" 8)" "${ON:-?}" "${OFF:-?}" "${RM:-?}x"
 done
 restore
 echo
 if [ -n "${FAIL2B:-}" ]; then
-  echo "  ⚠️ **재지 못한 줄이 있다:${FAIL2B}** — 배수가 비어 있어 두 가설을 판정할 수 없다."
-  echo "     여기서 멈춘다. 빈 값으로 '지지/기각'을 찍으면 근거 없는 판정이 남는다."
+  echo "  ⚠️ **測れなかった行がある:${FAIL2B}** — 倍率が空なので二つの仮説を判定できない。"
+  echo "     ここで止める。空値で「支持/棄却」を出すと根拠のない判定が残る。"
 else
-# "1과 8의 배수가 거의 같다"고 박아 뒀는데 42.12 대 25.14 가 나왔다 — 거의 같지 않다.
-# 기각 근거는 '같다'가 아니라 **방향**이다: 그룹 커밋이 원인이라면 혼자 도는 1스레드에서
-# 배수가 훨씬 커야 하는데, 오히려 8스레드 쪽이 크면 가설과 정반대다.
+# 「1 と 8 の倍率がほぼ同じ」と決め打ちしていたが 42.12 対 25.14 が出た — ほぼ同じではない。
+# 棄却の根拠は「同じ」ではなく**方向**だ: グループコミットが原因なら一人で回る 1スレッドで
+# 倍率がずっと大きくなるはずなのに、むしろ 8スレッド側が大きければ仮説と正反対だ。
 #
-# ⚠️ 여기 `b+0*1.3` 이라고 썼었다. awk 에서 `*` 가 `+` 보다 먼저라 **`b+0` 즉 그냥 b** 다.
-# 30% 여유를 두려던 것이 **한 번도 적용된 적이 없고**, W1 이 W8 보다 조금이라도 크면
-# '지지된다'가 찍혔다. 괄호를 안 쳐서 생긴, 출력만 봐서는 절대 안 보이는 결함이다.
+# ⚠️ ここに `b+0*1.3` と書いていた。awk では `*` が `+` より先なので **`b+0` つまりただの b** だ。
+# 30% の余裕を持たせるつもりが**一度も適用されたことがなく**、W1 が W8 より少しでも大きければ
+# 「支持される」が出力された。括弧を付けなかったことで生じた、出力を見るだけでは絶対に見えない欠陥だ。
 if awk -v a="$W1" -v b="$W8" 'BEGIN{exit !(a+0 > b*1.3)}'; then
-  echo "  → **(가) 그룹 커밋 가설이 지지된다.** 쓰기만에서 1스레드 배수(${W1}배)가"
-  echo "    8스레드(${W8}배)보다 크다 — 혼자면 fsync 를 나눠 물릴 상대가 없다."
+  echo "  → **(a) グループコミット仮説が支持される。** 書き込みのみで 1スレッドの倍率(${W1}倍)が"
+  echo "    8スレッド(${W8}倍)より大きい — 一人なら fsync を分担させる相手がいない。"
 else
-  echo "  → **(가) 그룹 커밋 가설은 기각됐다.** 쓰기만에서 1스레드 배수가 ${W1}배, 8스레드가 ${W8}배다."
-  echo "    그룹 커밋이 원인이라면 혼자 도는 1스레드에서 배수가 **훨씬 커야** 하는데 그렇지 않다"
-  echo "    (오히려 8스레드 쪽이 크다면 가설과 정반대다)."
+  echo "  → **(a) グループコミット仮説は棄却された。** 書き込みのみで 1スレッドの倍率が ${W1}倍、8スレッドが ${W8}倍だ。"
+  echo "    グループコミットが原因なら一人で回る 1スレッドで倍率が**ずっと大きくなるはず**なのにそうではない"
+  echo "    (むしろ 8スレッド側が大きいなら仮説と正反対だ)。"
 fi
-# **(나)도 재야 한다.** 여기 "→ **(나)가 맞다.**" 가 조건 없이 박혀 있었다.
-# (나)는 '커밋 비중이 크면 배수도 크다'는 주장이므로, 쓰기 전용의 배수가 읽기 섞인 쪽보다
-# 실제로 커야 지지된다. 두 값이 비슷하게 나온 실행에서도 "맞다"가 찍혔을 것이다.
+# **(b)も測る必要がある。** ここには「→ **(b)が正しい。**」が無条件に決め打ちされていた。
+# (b)は「コミットの比重が大きければ倍率も大きい」という主張なので、書き込み専用の倍率が読み混じりのほうより
+# 実際に大きくてこそ支持される。二つの値が同程度に出た実行でも「正しい」が出力されていただろう。
 if awk -v w="$W8" -v r="$RW" 'BEGIN{exit !(r+0>0 && w+0 > r*1.3)}'; then
-  echo "  → **(나)가 지지된다.** 같은 손잡이가 읽기 섞인 트랜잭션에서는 ${RW}배,"
-  echo "    쓰기만 하면 ${W8}배로 벌어진다 — 커밋이 트랜잭션에서 차지하는 몫이 정한다."
+  echo "  → **(b)が支持される。** 同じノブが読み混じりのトランザクションでは ${RW}倍、"
+  echo "    書き込みのみにすると ${W8}倍に開く — コミットがトランザクションに占める割合が決める。"
 elif awk -v w="$W8" -v r="$RW" 'BEGIN{exit !(r+0>0 && w+0 > r)}'; then
-  echo "  → **(나)는 방향만 맞다.** 쓰기 전용이 ${W8}배, 읽기 섞인 쪽이 ${RW}배로 크긴 한데"
-  echo "    30% 여유를 넘지 못했다 — 이 실행만으로 '커밋 비중이 정한다'고 말하기엔 약하다."
+  echo "  → **(b)は方向だけ合っている。** 書き込み専用が ${W8}倍、読み混じりが ${RW}倍で大きくはあるが"
+  echo "    30% の余裕を超えられなかった — この実行だけで「コミットの比重が決める」と言うには弱い。"
 else
-  echo "  → **(나)도 이 실행에서는 지지되지 않는다.** 쓰기 전용 ${W8}배, 읽기 섞인 쪽 ${RW}배로"
-  echo "    벌어지지 않았다. 커밋 비중 말고 다른 것이 배수를 정하고 있다는 뜻이다."
+  echo "  → **(b)もこの実行では支持されない。** 書き込み専用 ${W8}倍、読み混じり ${RW}倍で"
+  echo "    開かなかった。コミットの比重以外のものが倍率を決めているということだ。"
 fi
 fi
-fi   # ← 2×2 표가 온전할 때만 도는 해석 블록의 끝
+fi   # ← 2×2 の表が完全なときだけ回る解釈ブロックの終わり
 echo
-# 결론 문단도 **잰 게 있을 때만** 찍는다. 가짜 sysbench 로 전 칸을 실패시켜 봤더니
-# 표가 전부 '?' 인데 "그래서 이 절의 결론은 … 커밋이 차지하는 비율이 정한다" 가 그대로
-# 나왔다. 데이터가 하나도 없는 결론이다.
+# 結論の段落も**測ったものがあるときだけ**出力する。偽の sysbench で全欄を失敗させてみたら
+# 表が全部 '?' なのに「だからこの節の結論は … コミットが占める割合が決める」がそのまま
+# 出た。データが一つもない結論だ。
 if [ -z "$FAIL2" ] && [ -z "${FAIL2B:-}" ]; then
-echo "  그래서 이 절의 결론은 엔진 비교가 아니다 — **커밋 내구성의 '값'은 트랜잭션에서 커밋이"
-echo "  차지하는 비율이 정한다.** PostgreSQL 의 2.2배와 여기의 배수를 나란히 놓고 '엔진이 다르다'고"
-echo "  읽으면 안 된다. pgbench tpcb 는 5문장, oltp_read_write 는 14문장이다."
-echo "  **손잡이의 효과를 벤치마크 사이에서 비교하려면 트랜잭션 구성부터 맞춰야 한다**(§T-0)."
+echo "  だからこの節の結論はエンジン比較ではない — **コミット耐久性の「代償」はトランザクションでコミットが"
+echo "  占める割合が決める。** PostgreSQL の 2.2倍とここの倍率を並べて「エンジンが違う」と"
+echo "  読んではいけない。pgbench tpcb は 5文、oltp_read_write は 14文だ。"
+echo "  **ノブの効果をベンチマーク間で比較するには、まずトランザクション構成を揃えなければならない**(§T-0)。"
 echo
 fi
-echo "  주의: 이건 **데이터를 잃을 수 있는 설정**이다. flush_log_at_trx_commit=2 는 OS 가 죽으면"
-echo "  마지막 1초를, sync_binlog=0 은 복제/PITR 의 연속성을 잃는다. 측정은 '얼마를 벌 수 있나'"
-echo "  지 '꺼도 된다'가 아니다 — 이 스크립트는 끝나면 원래 값으로 되돌린다."
+echo "  注意: これは**データを失いうる設定**だ。flush_log_at_trx_commit=2 は OS が死ぬと"
+echo "  最後の 1秒を、sync_binlog=0 はレプリケーション/PITR の連続性を失う。測定は「どれだけ稼げるか」"
+echo "  であって「切ってよい」ではない — このスクリプトは終わったら元の値に戻す。"
 echo
 fi
 
 # ══════════════════════════════════════════════════════════════════════
 if want 3; then
-echo "── ③ M-7 redo 압력 — TPS 가 아니라 max 를 본다 ──"
+echo "── ③ M-7 redo の圧力 — TPS ではなく max を見る ──"
 echo
-echo "  PostgreSQL 에서 max_wal_size 를 1GB→256MB 로 줄였더니 TPS 는 12% 주는데"
-echo "  **max 지연이 69ms → 3,746ms(54배)** 였다. InnoDB 의 대응 손잡이는"
-echo "  innodb_redo_log_capacity 다 (8.0.30 부터 동적으로 바뀐다 — 재기동이 필요 없다)."
+echo "  PostgreSQL で max_wal_size を 1GB→256MB に減らしたら TPS は 12% 減るが"
+echo "  **max 遅延が 69ms → 3,746ms(54倍)** だった。InnoDB の対応するノブは"
+echo "  innodb_redo_log_capacity だ (8.0.30 から動的に変えられる — 再起動は要らない)。"
 echo
-echo "  **쓰기 전용 워크로드로 잰다.** 처음엔 기본(읽기+쓰기)으로 1GB vs 64MB 를 재 봤는데"
-echo "  아무 차이가 없었다 — Innodb_os_log_written 이 양쪽 다 같아서, 64MB 조차 남아돌았던 것이다."
-echo "  **압력을 안 만들고 '영향 없음'을 결론으로 쓸 뻔했다.** 로그를 실제로 감는 조건이 필요하다."
+echo "  **書き込み専用ワークロードで測る。** 最初はデフォルト(読み+書き)で 1GB vs 64MB を測ってみたが"
+echo "  何の差もなかった — Innodb_os_log_written が両方とも同じで、64MB でさえ余っていたのだ。"
+echo "  **圧力を作らずに「影響なし」を結論に書くところだった。** ログを実際に周回させる条件が必要だ。"
 echo
-printf "  %s%12s %10s %10s %14s\n" "$(padr "redo 용량" 14)" "$(padl TPS 12)" "$(padl p99 10)" "$(padl max 10)" "$(padl "redo 기록량" 14)"
+printf "  %s%12s %10s %10s %14s\n" "$(padr "redo 容量" 14)" "$(padl TPS 12)" "$(padl p99 10)" "$(padl max 10)" "$(padl "redo 書き込み量" 14)"
 printf "  %s\n" "--------------------------------------------------------------------------"
 BT=""; BM=""; FAIL3=""; CAPWARN=""
 for cap in 1024 8; do
   q "SET GLOBAL innodb_redo_log_capacity=$((cap*1024*1024))" >/dev/null
-  # **요청한 용량과 실제 용량이 같은지 확인한다.** 서버가 안 받거나 깎으면 표의 왼쪽 열이
-  # 거짓말을 한다 — "8MB 에서 이렇게 나빠졌다"의 8MB 가 사실이 아닌 채로.
+  # **要求した容量と実際の容量が同じか確認する。** サーバーが受け付けないか削ると表の左の列が
+  # 嘘をつく — 「8MB でこれだけ悪くなった」の 8MB が事実でないまま。
   CAPN=$(q "SELECT round(@@innodb_redo_log_capacity/1048576)")
   case "${CAPN:-}" in ''|*[!0-9]*) CAPN="?";; esac
-  [ "${CAPN}" != "$cap" ] && CAPWARN="${CAPWARN} ${cap}MB→실제${CAPN}MB"
+  [ "${CAPN}" != "$cap" ] && CAPWARN="${CAPWARN} ${cap}MB→実際${CAPN}MB"
   W0=$(q "SHOW GLOBAL STATUS LIKE 'Innodb_os_log_written'" | awk '{print $2}')
   IFS='|' read -r T A P M <<<"$(run1 8 "$LUAW")"
   W1=$(q "SHOW GLOBAL STATUS LIKE 'Innodb_os_log_written'" | awk '{print $2}')
   [ -z "${T:-}" ] && FAIL3="$FAIL3 ${cap}MB"
-  # 문장을 표에서 만들려면 값을 남겨야 한다. 두 조건의 TPS/p99/max/기록량을 보관한다.
+  # 文を表から作るには値を残す必要がある。二つの条件の TPS/p99/max/書き込み量を保管する。
   MBW=$(( (W1 - W0) / 1048576 ))
   if [ -z "$BT" ]; then BT="$T"; BM="$M"; BP="$P"; BW="$MBW"; else NT="$T"; NM="$M"; NP="$P"; NW="$MBW"; NCAP="$CAPN"; fi
   printf "  %s%12s %10s %10s %14s\n" "$(padr "${CAPN}MB" 14)" "${T:-?}" "${P:-?}" "${M:-?}" \
@@ -598,56 +598,56 @@ for cap in 1024 8; do
 done
 restore
 echo
-echo "  읽는 법 — **TPS 와 p99 만 보면 이 사고를 놓친다.**"
-echo "   redo 를 좁히면 InnoDB 는 더티 페이지를 급하게 내려야 하고(비동기 플러시),"
-echo "   그 압력이 가장 운 나쁜 트랜잭션 하나에 몰린다. 그게 max 열이다."
-echo "   redo 기록량이 용량을 여러 번 감을 만큼 나와야 압력이 걸린 것이다 — 그래서 그 열을 같이 찍는다."
+echo "  読み方 — **TPS と p99 だけを見るとこの事故を見逃す。**"
+echo "   redo を狭めると InnoDB はダーティページを急いでフラッシュしなければならず(非同期フラッシュ)、"
+echo "   その圧力が最も運の悪いトランザクション一つに集中する。それが max 列だ。"
+echo "   redo 書き込み量が容量を何周もするほど出て初めて圧力がかかったことになる — だからその列も一緒に出す。"
 echo
-# **PostgreSQL 의 모양을 여기 그대로 옮겨 적으면 안 된다.** 그쪽은 max 만 54배 뛰고
-# p99 는 10% 였는데, 여기서는 p99 와 max 가 나란히 3배씩 오르는 실행이 나왔다.
-# 그러면 "p99 만 보는 대시보드는 놓친다"가 이 데이터에서는 틀린 말이 된다. 재서 말한다.
+# **PostgreSQL の形をここにそのまま書き写してはいけない。** あちらは max だけが 54倍跳ねて
+# p99 は 10% だったが、ここでは p99 と max が並んで 3倍ずつ上がる実行が出た。
+# そうなると「p99 だけを見るダッシュボードは見逃す」がこのデータでは間違いになる。測って伝える。
 if [ -n "$CAPWARN" ]; then
-  echo "   ⚠️ **요청한 용량과 실제 용량이 다르다:${CAPWARN}**"
-  echo "     왼쪽 열은 실제 값으로 찍었다. 서버가 안 받았거나 깎은 것이다."
+  echo "   ⚠️ **要求した容量と実際の容量が違う:${CAPWARN}**"
+  echo "     左の列は実際の値で出力した。サーバーが受け付けなかったか削ったのだ。"
   echo
 fi
 if [ -n "$FAIL3" ]; then
-  echo "   ⚠️ **재지 못한 조건이 있다:${FAIL3}** — 두 조건을 견줄 수 없어 해석을 건너뛴다."
-  echo "     빈 값으로 배수를 내면 'p99 배, max 배' 같은 숫자 없는 문장이 남는다."
+  echo "   ⚠️ **測れなかった条件がある:${FAIL3}** — 二つの条件を比べられないので解釈を飛ばす。"
+  echo "     空値で倍率を出すと「p99 倍、max 倍」のような数字のない文が残る。"
   echo
 else
 RT=$(awk -v a="$NT" -v b="$BT" 'BEGIN{ if(b>0) printf "%.0f", (a-b)*100/b }')
 RP=$(awk -v a="$NP" -v b="$BP" 'BEGIN{ if(b>0) printf "%.1f", a/b }')
 RMX=$(awk -v a="$NM" -v b="$BM" 'BEGIN{ if(b>0) printf "%.1f", a/b }')
-echo "   이 실행: TPS ${RT}%, p99 **${RP}배**, max **${RMX}배** (${NCAP}MB 기준)."
-echo "   참고로 PostgreSQL 의 max_wal_size 1GB→256MB 는 TPS -12%, p99 +10%, max 54배였다."
-# 압력이 실제로 걸렸는지부터 본다 — 기록량이 용량을 넘지 못하면 이 표는 압력 실험이 아니다.
+echo "   この実行: TPS ${RT}%, p99 **${RP}倍**, max **${RMX}倍** (${NCAP}MB 基準)。"
+echo "   参考までに PostgreSQL の max_wal_size 1GB→256MB は TPS -12%, p99 +10%, max 54倍だった。"
+# 圧力が実際にかかったかをまず見る — 書き込み量が容量を超えなければこの表は圧力実験ではない。
 if [ "${NW:-0}" -lt "${NCAP:-1}" ]; then
-  echo "   ⚠️ **다만 이 실행은 로그를 한 바퀴도 못 감았다** — 기록량 ${NW}MB < 용량 ${NCAP}MB."
-  echo "     InnoDB 는 용량의 일부만 차도 비동기 플러시를 시작하므로 열화가 보이긴 하지만,"
-  echo "     '로그가 감겨 체크포인트가 강제된' 상태는 아니다. 더 세게 보려면 SECS 를 늘리거나"
-  echo "     용량을 더 줄여라. **압력을 안 만들고 결론을 쓰지 않기 위해 이 줄을 찍는다.**"
+  echo "   ⚠️ **ただしこの実行はログを一周も回せなかった** — 書き込み量 ${NW}MB < 容量 ${NCAP}MB。"
+  echo "     InnoDB は容量の一部が埋まるだけでも非同期フラッシュを始めるので劣化は見えるが、"
+  echo "     「ログが周回してチェックポイントが強制された」状態ではない。もっと強く見るには SECS を増やすか"
+  echo "     容量をさらに減らすこと。**圧力を作らずに結論を書かないためにこの行を出す。**"
 fi
 if awk -v m="$RMX" -v pp="$RP" 'BEGIN{exit !(m+0 > pp*2)}'; then
-  echo "   ★ **max 가 p99 보다 훨씬 크게 나빠졌다**(${RMX}배 대 ${RP}배) — 압력이 가장 운 나쁜"
-  echo "     트랜잭션 하나에 몰렸다는 뜻이다. **p99 만 보는 대시보드는 이 스톨을 놓친다.**"
-  echo "     Millsap 의 미계상 시간(§M-3)은 실행계획에도 평균에도 p99 에도 안 나온다."
+  echo "   ★ **max が p99 よりはるかに大きく悪化した**(${RMX}倍 対 ${RP}倍) — 圧力が最も運の悪い"
+  echo "     トランザクション一つに集中したということだ。**p99 だけを見るダッシュボードはこのストールを見逃す。**"
+  echo "     Millsap の未計上時間(§M-3)は実行計画にも平均にも p99 にも出ない。"
 else
-  echo "   ※ 이 실행에서는 **p99 와 max 가 비슷한 폭으로** 나빠졌다(${RP}배 대 ${RMX}배)."
-  echo "     PostgreSQL 쪽처럼 '최악만 자릿수로 튀는' 모양이 아니다 — 여기서는 p99 로도 잡힌다."
-  echo "     같은 것은 **방향**이다(좁히면 지연이 나빠진다). **크기와 분포는 엔진·조건마다 다르므로**"
-  echo "     'max 만 본다'를 규칙으로 옮기지 말고, 두 지표를 같이 두고 어느 쪽이 먼저 움직이는지 보라."
+  echo "   ※ この実行では **p99 と max が同程度の幅で**悪化した(${RP}倍 対 ${RMX}倍)。"
+  echo "     PostgreSQL 側のような「最悪だけが桁違いに跳ねる」形ではない — ここでは p99 でも捕まる。"
+  echo "     同じなのは**方向**だ(狭めると遅延が悪化する)。**大きさと分布はエンジン・条件ごとに違うので**"
+  echo "     「max だけを見る」をルールとして持ち出さず、二つの指標を並べてどちらが先に動くかを見ること。"
 fi
-fi   # ← 두 조건을 다 잰 경우에만 도는 해석 블록의 끝
+fi   # ← 二つの条件を両方測った場合にだけ回る解釈ブロックの終わり
 echo
 fi
 
 restore; trap - EXIT
-echo "정리: 내구성/redo 설정을 원래 값으로 되돌렸다."
-printf "  flush_log_at_trx_commit=%s (원래 %s) / sync_binlog=%s (원래 %s) / redo=%sMB (원래 %sMB)\n" \
+echo "後始末: 耐久性/redo 設定を元の値に戻した。"
+printf "  flush_log_at_trx_commit=%s (元 %s) / sync_binlog=%s (元 %s) / redo=%sMB (元 %sMB)\n" \
   "$(q "SELECT @@innodb_flush_log_at_trx_commit")" "$F0" \
   "$(q "SELECT @@sync_binlog")" "$S0" \
   "$(q "SELECT round(@@innodb_redo_log_capacity/1024/1024)")" "$((R0/1024/1024))"
-echo "  sysbench 데이터($DB.sbtest*)는 남겨 둔다. 지우려면:"
+echo "  sysbench データ($DB.sbtest*)は残しておく。消すには:"
 echo "    sysbench $LUA --db-driver=mysql --mysql-host=$MYHOST --mysql-user=$MYUSER \\"
 echo "      --mysql-password=... --mysql-db=$DB --tables=$TABLES cleanup"

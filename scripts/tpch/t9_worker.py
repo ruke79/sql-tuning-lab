@@ -1,49 +1,49 @@
 #!/usr/bin/env python3
-"""§T-9 전파 워커 — 폴링 방식과 LISTEN/NOTIFY 방식을 같은 코드로 비교하기 위한 클라이언트.
+"""§T-9 伝播ワーカー — ポーリング方式と LISTEN/NOTIFY 方式を同じコードで比較するためのクライアント。
 
-왜 파이썬인가:
-  plpgsql 로는 알림을 기다릴 수 없다. pg_sleep() 은 NOTIFY 로 깨지 않으므로
-  "알림이 올 때까지 블록"을 서버 안에서 표현할 방법이 없다. 그래서 워커를 클라이언트로
-  내보내되, **두 방식이 완전히 같은 코드·같은 denorm_drain() 을 쓰도록** 했다.
-  둘을 각각 plpgsql/파이썬으로 짜면 깨우는 방식이 아니라 언어와 왕복 비용을 비교하게 된다.
+なぜ Python か:
+  plpgsql では通知を待てない。pg_sleep() は NOTIFY で起きないため、
+  「通知が来るまでブロック」をサーバー内で表現する方法がない。そこでワーカーをクライアントに
+  出しつつ、**両方式がまったく同じコード・同じ denorm_drain() を使うように**した。
+  両者をそれぞれ plpgsql/Python で書くと、起こし方ではなく言語と往復コストを比較することになる。
 
-의존성: psycopg2  (pip install psycopg2-binary)
+依存関係: psycopg2  (pip install psycopg2-binary)
 
-다섯 가지 깨우는 방식
-  poll     : 큐가 비면 고정 간격으로 잠들었다 다시 본다
-  notify   : 알림이 올 때까지 블록한다 (즉시 기동)
-  debounce : 알림이 오면 **곧바로 처리하지 않고** 고정 창(window) 동안 더 모은 뒤 처리한다
-             → 쓰기가 잦을 때 notify 가 트랜잭션마다 깨어나 바쁜 폴링으로 퇴화하는 것을 막는다.
-               대가는 창 길이만큼의 지연이고, **한산할 때는 모을 것이 없어 순손해**다.
-  adaptive : 고정 창 대신 **drain 사이의 최소 간격**을 보장한다. 기다릴 시간을 그때그때
-             계산한다 — 직전 drain 이후 이미 그만큼 지났으면 0 을 기다린다.
-             · 한산: 알림이 드물어 간격이 이미 벌어져 있다 → 대기 0 → notify 와 같은 지연
-             · 바쁨: 연속으로 깨어나므로 간격이 걸린다 → 자동으로 모아 큰 배치가 된다
-             즉 한 설정으로 두 구간을 다 감당하는 것이 목적이다. 설정값의 의미는
-             "초당 drain 을 최대 1000/M 회로 제한한다"이다.
-             **약점**: 시간만 보므로 큐에 일이 쌓여 있어도 간격을 채운다 — 페이싱이 곧 지연이 된다.
-  qdepth   : adaptive 에 **큐 깊이** 신호를 더한다. drain 이 남은 깊이를 함께 돌려주므로
-             (추가 왕복 없음) 그걸 보고 판단한다.
-             · 남은 깊이 >= 임계치 → 기다릴 이유가 없다. 이미 모여 있으니 **즉시** 다음 배치
-             · 남은 깊이 <  임계치 → adaptive 처럼 최소 간격을 지킨다
-             시간 기반 페이싱이 "일이 쌓였는데도 기다리는" 경우를 없애는 것이 목적이다.
+5つの起こし方
+  poll     : キューが空なら固定間隔で眠ってから再確認する
+  notify   : 通知が来るまでブロックする (即時起動)
+  debounce : 通知が来ても**すぐには処理せず**、固定ウィンドウ(window)の間さらに溜めてから処理する
+             → 書き込みが頻繁なとき、notify がトランザクションごとに起きてビジーポーリングに退化するのを防ぐ。
+               代償はウィンドウ長分の遅延で、**閑散時は溜めるものがなく純損**である。
+  adaptive : 固定ウィンドウの代わりに **drain 間の最小間隔**を保証する。待つ時間をその都度
+             計算する — 直前の drain から既にそれだけ経っていれば 0 だけ待つ。
+             · 閑散: 通知がまれで間隔が既に開いている → 待ち 0 → notify と同じ遅延
+             · 繁忙: 連続して起きるので間隔が効く → 自動的に溜まって大きなバッチになる
+             つまり1つの設定で両方の区間をまかなうのが目的である。設定値の意味は
+             「毎秒の drain を最大 1000/M 回に制限する」である。
+             **弱点**: 時間しか見ないので、キューに仕事が溜まっていても間隔を待つ — ペーシングがそのまま遅延になる。
+  qdepth   : adaptive に**キュー深さ**のシグナルを加える。drain が残りの深さも一緒に返すので
+             (追加の往復なし) それを見て判断する。
+             · 残り深さ >= 閾値 → 待つ理由がない。既に溜まっているので**即座に**次のバッチ
+             · 残り深さ <  閾値 → adaptive と同様に最小間隔を守る
+             時間ベースのペーシングが「仕事が溜まっているのに待つ」ケースをなくすのが目的である。
 
-사용:
+使い方:
   ./t9_worker.py --mode poll     --sleep-ms 20        --batch 2000 --secs 30 --stats /tmp/w.txt
   ./t9_worker.py --mode notify                        --batch 2000 --secs 30 --stats /tmp/w.txt
   ./t9_worker.py --mode debounce --debounce-ms 20     --batch 2000 --secs 30 --stats /tmp/w.txt
   ./t9_worker.py --mode adaptive --min-interval-ms 20 --batch 2000 --secs 30 --stats /tmp/w.txt
   ./t9_worker.py --mode qdepth   --min-interval-ms 20 --depth-threshold 500 --batch 2000 --secs 30
 
---stats 파일에는 "처리배치수 빈폴링수 처리항목수" 를 한 줄로 남긴다.
-빈 폴링 수 = 큐가 비어 있는데 깨어나 헛일한 횟수 = 깨우는 방식이 낭비하는 왕복.
+--stats ファイルには「処理バッチ数 空ポーリング数 処理項目数」を1行で残す。
+空ポーリング数 = キューが空なのに起きて無駄足を踏んだ回数 = 起こし方が浪費する往復。
 """
 import argparse, select, signal, time, sys
 
 try:
     import psycopg2, psycopg2.extensions
 except ImportError:
-    sys.stderr.write("psycopg2 가 필요합니다: pip install psycopg2-binary\n")
+    sys.stderr.write("psycopg2 が必要です: pip install psycopg2-binary\n")
     sys.exit(2)
 
 ap = argparse.ArgumentParser()
@@ -60,7 +60,7 @@ ap.add_argument('--stats', default='')
 a = ap.parse_args()
 
 conn = psycopg2.connect(host=a.host, port=a.port, user='tuner', password='tuner', dbname='tpch')
-# autocommit: 배치 하나가 곧 트랜잭션 하나다 (plpgsql 워커의 COMMIT 과 같은 단위).
+# autocommit: バッチ1つがそのままトランザクション1つ (plpgsql ワーカーの COMMIT と同じ単位)。
 conn.set_isolation_level(psycopg2.extensions.ISOLATION_LEVEL_AUTOCOMMIT)
 cur = conn.cursor()
 if a.mode in ('notify', 'debounce', 'adaptive', 'qdepth'):
@@ -74,22 +74,22 @@ def write_stats():
         with open(a.stats, 'w') as f:
             f.write("%d %d %d\n" % (batches, empty, applied))
 
-# 호출자는 부하가 끝나면 워커를 kill 한다. 그때도 통계를 남겨야 한다 —
-# 안 그러면 '빈 폴링 수'가 항상 0 으로 보인다(실제로 그렇게 나와서 알아챘다).
+# 呼び出し側は負荷が終わるとワーカーを kill する。そのときも統計を残さなければならない —
+# さもないと「空ポーリング数」が常に 0 に見える(実際にそうなって気づいた)。
 def on_term(_sig, _frm):
     write_stats()
     sys.exit(0)
 signal.signal(signal.SIGTERM, on_term)
 signal.signal(signal.SIGINT, on_term)
 
-last_drain = 0.0    # 마지막 drain 시각 (adaptive/qdepth 의 페이싱 기준)
-depth = 0           # 직전 drain 이 알려준 남은 큐 깊이 (qdepth 의 신호)
+last_drain = 0.0    # 最後の drain 時刻 (adaptive/qdepth のペーシング基準)
+depth = 0           # 直前の drain が知らせた残りキュー深さ (qdepth のシグナル)
 
 while time.monotonic() < deadline:
-    # adaptive: drain 사이에 최소 간격을 둔다. **기다릴 시간을 계산한다** —
-    # 직전 drain 이후 이미 간격만큼 지났으면 한 톨도 기다리지 않는다.
-    # 그래서 한산할 때는 고정 창과 달리 지연이 붙지 않고, 바쁠 때만 모으는 효과가 난다.
-    # qdepth: 이미 쌓여 있으면 페이싱을 건너뛴다. 기다려서 더 모을 이유가 없기 때문이다.
+    # adaptive: drain の間に最小間隔を置く。**待つ時間を計算する** —
+    # 直前の drain から既に間隔分経っていれば一切待たない。
+    # そのため閑散時は固定ウィンドウと違って遅延が付かず、繁忙時だけ溜める効果が出る。
+    # qdepth: 既に溜まっていればペーシングを飛ばす。待ってさらに溜める理由がないからである。
     if a.mode in ('adaptive', 'qdepth') and last_drain \
        and not (a.mode == 'qdepth' and depth >= a.depth_threshold):
         wait = a.min_interval_ms / 1000.0 - (time.monotonic() - last_drain)
@@ -117,13 +117,13 @@ while time.monotonic() < deadline:
         time.sleep(min(a.sleep_ms / 1000.0, remaining))
         continue
 
-    # ── notify / debounce / adaptive: 알림을 기다린다 ──
-    # 놓친 알림이 없도록 순서가 중요하다.
-    #   1) 이미 도착해 버퍼에 있는 알림을 먼저 확인한다.
-    #   2) 없으면 소켓에서 기다린다. drain 과 select 사이에 도착한 알림은
-    #      소켓 버퍼에 남아 select 가 곧바로 readable 로 보고하므로 유실되지 않는다.
-    # 타임아웃은 깨우는 수단이 아니라 안전장치일 뿐이다 — 알림은 저장되지 않으므로
-    # (워커가 죽어 있는 동안 발행된 알림은 사라진다) 주기적으로 큐를 직접 확인해야 한다.
+    # ── notify / debounce / adaptive: 通知を待つ ──
+    # 通知を取りこぼさないよう順序が重要である。
+    #   1) 既に到着してバッファにある通知を先に確認する。
+    #   2) なければソケットで待つ。drain と select の間に到着した通知は
+    #      ソケットバッファに残り、select がすぐ readable と報告するので失われない。
+    # タイムアウトは起こす手段ではなく安全装置にすぎない — 通知は保存されないため
+    # (ワーカーが死んでいる間に発行された通知は消える) 定期的にキューを直接確認する必要がある。
     conn.poll()
     got = bool(conn.notifies)
     if got:
@@ -134,9 +134,9 @@ while time.monotonic() < deadline:
             got = bool(conn.notifies)
             del conn.notifies[:]
 
-    # debounce: 첫 알림을 받았어도 곧바로 처리하지 않고 창 동안 더 모은다.
-    # notify 는 트랜잭션마다 깨어나므로 쓰기가 잦으면 한 건씩 처리하며 왕복만 늘어난다.
-    # 창을 두면 그 사이 커밋된 변경들이 한 배치로 묶인다. 대가는 창 길이만큼의 지연.
+    # debounce: 最初の通知を受けてもすぐには処理せず、ウィンドウの間さらに溜める。
+    # notify はトランザクションごとに起きるため、書き込みが頻繁だと1件ずつ処理して往復だけが増える。
+    # ウィンドウを置くと、その間にコミットされた変更が1バッチにまとまる。代償はウィンドウ長分の遅延。
     if a.mode == 'debounce' and got:
         remaining = deadline - time.monotonic()
         if remaining > 0:

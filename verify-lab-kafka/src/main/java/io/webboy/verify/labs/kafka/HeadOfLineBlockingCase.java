@@ -15,10 +15,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Q43 — 실패한 메시지를 같은 파티션에서 재시도하면 뒤가 전부 막힌다.
+ * Q43 — 失敗したメッセージを同じパーティションでリトライすると、後ろが全部詰まる。
  *
- * <p>{@code MSA-04} 는 이 현상을 인메모리 큐로 모사한다. 여기서는 실제 파티션 하나에
- * 독이 든 메시지를 넣고, 두 전략의 결과를 비교한다.
+ * <p>{@code MSA-04} はこの現象をインメモリキューで模擬する。ここでは実際のパーティション 1つに
+ * 毒入りメッセージを入れ、2つの戦略の結果を比較する。
  */
 @Component
 public class HeadOfLineBlockingCase extends VerificationCase {
@@ -48,17 +48,17 @@ public class HeadOfLineBlockingCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "Kafka 컨슈머에서 처리에 실패한 메시지는 어떻게 재처리합니까?";
+        return "Kafka コンシューマーで処理に失敗したメッセージはどう再処理しますか？";
     }
 
     @Override
     public String claim() {
-        return "같은 파티션에서 재시도를 반복하면 그 뒤의 메시지가 전부 대기한다(head-of-line blocking). 재시도 전용 토픽으로 옮기면 뒤 메시지는 막히지 않지만, 그 메시지만은 원래 순서를 잃는다 — 순서와 가용성 중 하나를 고르는 문제다";
+        return "同じパーティションでリトライを繰り返すと、その後ろのメッセージが全部待たされる(head-of-line blocking)。リトライ専用トピックに移せば後ろのメッセージは詰まらないが、そのメッセージだけは元の順序を失う — 順序と可用性のどちらかを選ぶ問題である";
     }
 
     @Override
     public boolean nondeterministic() {
-        return true;   // 브로커 왕복 시간이 섞이므로 시간 비교는 환경 의존
+        return true;   // ブローカー往復時間が混ざるので、時間比較は環境依存
     }
 
     @Override
@@ -71,29 +71,29 @@ public class HeadOfLineBlockingCase extends VerificationCase {
         Outcome inPartition = run(false);
         Outcome retryTopic = run(true);
 
-        evidence.fact("메시지 수 / 독이 든 메시지 위치", MESSAGES + " / index " + POISON_INDEX);
-        evidence.fact("재시도 횟수 × 백오프", RETRY_ATTEMPTS + " × " + RETRY_BACKOFF_MILLIS + "ms");
-        evidence.fact("[파티션 내 재시도] 처리 순서", String.join(" → ", inPartition.processedOrder));
-        evidence.fact("[파티션 내 재시도] 마지막 메시지까지 걸린 시간(ms)", inPartition.lastMessageMillis);
-        evidence.fact("[재시도 토픽] 처리 순서", String.join(" → ", retryTopic.processedOrder));
-        evidence.fact("[재시도 토픽] 마지막 메시지까지 걸린 시간(ms)", retryTopic.lastMessageMillis);
+        evidence.fact("メッセージ数 / 毒入りメッセージの位置", MESSAGES + " / index " + POISON_INDEX);
+        evidence.fact("リトライ回数 × バックオフ", RETRY_ATTEMPTS + " × " + RETRY_BACKOFF_MILLIS + "ms");
+        evidence.fact("[パーティション内リトライ] 処理順序", String.join(" → ", inPartition.processedOrder));
+        evidence.fact("[パーティション内リトライ] 最後のメッセージまでにかかった時間(ms)", inPartition.lastMessageMillis);
+        evidence.fact("[リトライトピック] 処理順序", String.join(" → ", retryTopic.processedOrder));
+        evidence.fact("[リトライトピック] 最後のメッセージまでにかかった時間(ms)", retryTopic.lastMessageMillis);
 
-        evidence.expect("두 전략 모두 결국 전건을 처리한다",
+        evidence.expect("どちらの戦略も最終的には全件を処理する",
                 inPartition.processedOrder.size() == MESSAGES && retryTopic.processedOrder.size() == MESSAGES);
-        evidence.expect("파티션 내 재시도에서는 뒤 메시지가 독이 든 메시지의 재시도가 끝날 때까지 밀린다",
+        evidence.expect("パーティション内リトライでは、後ろのメッセージが毒入りメッセージのリトライが終わるまで待たされる",
                 inPartition.lastMessageMillis >= RETRY_ATTEMPTS * RETRY_BACKOFF_MILLIS);
-        evidence.expect("재시도 토픽 전략에서는 독이 든 메시지가 맨 뒤로 밀려 순서가 깨진다",
+        evidence.expect("リトライトピック戦略では毒入りメッセージが最後尾に回され、順序が崩れる",
                 retryTopic.processedOrder.indexOf("msg-" + POISON_INDEX) > POISON_INDEX);
-        evidence.expectFlaky("재시도 토픽 쪽이 뒤 메시지를 더 빨리 처리한다",
+        evidence.expectFlaky("リトライトピック側の方が後ろのメッセージを速く処理する",
                 retryTopic.lastMessageMillis < inPartition.lastMessageMillis);
 
         brokers.deleteTopic(MAIN);
         brokers.deleteTopic(RETRY);
 
-        evidence.note("파티션 내 재시도는 순서를 지키는 대신 가용성을 버리고, 재시도 토픽은 가용성을 지키는 대신 그 메시지의 순서를 버린다. '어느 쪽이 맞나'가 아니라 '이 도메인에서 순서가 정말 필요한가'를 먼저 물어야 하는 이유다.");
-        evidence.note("재시도가 무한이면 파티션이 영원히 멈춘다. 시도 횟수 상한과 DLQ 는 선택이 아니라 필수다.");
-        evidence.note("컨슈머가 max.poll.interval.ms 안에 poll() 로 돌아오지 못하면 브로커가 죽은 것으로 보고 리밸런스를 시작한다 — 재시도 대기를 poll 루프 안에서 sleep 으로 때우면 이 한도에 걸린다.");
-        evidence.note("재시도 토픽은 보통 지연 단계별로 여러 개(5s·1m·10m)를 두고, 마지막에 DLQ 로 보낸다. 순서가 필요한 메시지는 애초에 이 경로에 넣으면 안 된다.");
+        evidence.note("パーティション内リトライは順序を守る代わりに可用性を捨て、リトライトピックは可用性を守る代わりにそのメッセージの順序を捨てる。「どちらが正しいか」ではなく「このドメインで順序が本当に必要か」をまず問うべき理由である。");
+        evidence.note("リトライが無限だとパーティションは永遠に止まる。試行回数の上限と DLQ は選択ではなく必須である。");
+        evidence.note("コンシューマーが max.poll.interval.ms 以内に poll() へ戻れないと、ブローカーは死んだとみなしてリバランスを始める — リトライ待ちを poll ループ内の sleep で済ませるとこの上限に引っかかる。");
+        evidence.note("リトライトピックは通常、遅延段階ごとに複数(5s・1m・10m)置き、最後に DLQ へ送る。順序が必要なメッセージはそもそもこの経路に入れてはならない。");
     }
 
     private Outcome run(boolean useRetryTopic) throws Exception {
@@ -128,12 +128,12 @@ public class HeadOfLineBlockingCase extends VerificationCase {
                 for (ConsumerRecord<String, String> record : records) {
                     boolean poison = record.value().equals("msg-" + POISON_INDEX);
                     if (poison && useRetryTopic) {
-                        // 전략 B: 즉시 재시도 토픽으로 넘기고 파티션은 계속 흐르게 둔다
+                        // 戦略 B: 即座にリトライトピックへ渡し、パーティションは流し続ける
                         forwarder.send(new ProducerRecord<>(RETRY, record.key(), record.value())).get();
                         continue;
                     }
                     if (poison) {
-                        // 전략 A: 같은 파티션에서 붙잡고 재시도한다 — 뒤 메시지는 그동안 대기
+                        // 戦略 A: 同じパーティションで抱えたままリトライする — 後ろのメッセージはその間待機
                         for (int attempt = 0; attempt < RETRY_ATTEMPTS; attempt++) {
                             Thread.sleep(RETRY_BACKOFF_MILLIS);
                         }
@@ -148,7 +148,7 @@ public class HeadOfLineBlockingCase extends VerificationCase {
         }
 
         if (useRetryTopic) {
-            // 재시도 토픽의 소비자는 백오프 뒤에 따로 처리한다 — 그래서 순서가 맨 뒤로 밀린다
+            // リトライトピックのコンシューマーはバックオフ後に別途処理する — そのため順序が最後尾に回される
             Thread.sleep(RETRY_ATTEMPTS * RETRY_BACKOFF_MILLIS);
             try (KafkaConsumer<String, String> retryConsumer = brokers.consumer("verify-hol-retry-consumer", Map.of())) {
                 retryConsumer.subscribe(List.of(RETRY));

@@ -34,8 +34,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * X-6 가상 스레드 pinning 실험 — 셀 1개를 실행하고 결과 1행을 CSV 에 덧붙인다.
- * 설계: docs/vthread-pinning-design.md
+ * X-6 仮想スレッド pinning 実験 — セル 1つを実行し、結果 1行を CSV に追記する。
+ * 設計: docs/vthread-pinning-design.md
  *
  * <pre>
  *   run --threads=virtual|platform --mode=none|sync-io|lock-io|sync-acquire --tasks=64
@@ -43,7 +43,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *       [--platform-pool=200] [--jfr=false] [--rep=1] [--run-id=...] [--out=build/vthread/results.csv]
  * </pre>
  *
- * 캐리어 수는 JVM 옵션 -Djdk.virtualThreadScheduler.parallelism=4 로 고정한다 (스크립트가 넘김).
+ * キャリア数は JVM オプション -Djdk.virtualThreadScheduler.parallelism=4 で固定する (スクリプトが渡す)。
  */
 @SpringBootApplication(exclude = DataSourceAutoConfiguration.class)
 public class VthreadApplication implements CommandLineRunner {
@@ -70,13 +70,13 @@ public class VthreadApplication implements CommandLineRunner {
     public void run(String... rawArgs) throws Exception {
         Args args = new Args(rawArgs);
         if (!"run".equals(args.command())) {
-            log.info("사용법: run --threads=virtual|platform --mode=none|sync-io|lock-io|sync-acquire --tasks=N ...");
+            log.info("使用法: run --threads=virtual|platform --mode=none|sync-io|lock-io|sync-acquire --tasks=N ...");
             return;
         }
 
         String threads = args.get("threads", "virtual");
         if (!threads.equals("virtual") && !threads.equals("platform")) {
-            throw new IllegalArgumentException("--threads 는 virtual | platform: " + threads);
+            throw new IllegalArgumentException("--threads は virtual | platform: " + threads);
         }
         Mode mode = Mode.of(args.get("mode", "none"));
         int tasks = args.getInt("tasks", 64);
@@ -130,17 +130,17 @@ public class VthreadApplication implements CommandLineRunner {
                 exec.submit(w);
             }
 
-            // 워밍업 — 이 구간의 기록은 버린다
+            // ウォームアップ — この区間の記録は捨てる
             Thread.sleep(warmup * 1000L);
-            // JFR 은 측정 창보다 먼저 켜고 나중에 끈다(창을 감싼다). ops 를 세는 구간과 처리량의 분모(t0 ~ t1)는
-            // startMeasuring ~ stopMeasuring 으로 정확히 같게 둔다 — JFR start/stop·덤프 시간이 끼지 않게.
+            // JFR は測定ウィンドウより先に開始し、後で止める(ウィンドウを包む)。ops を数える区間とスループットの分母(t0 ~ t1)は
+            // startMeasuring ~ stopMeasuring で正確に一致させる — JFR start/stop・ダンプの時間が混ざらないように。
             if (pinned != null) pinned.start();
             Instant from = Instant.now();
             ctl.startMeasuring();
             long t0 = System.nanoTime();
 
-            // 측정 중 샘플링: 풀 대기자 수, DB 가 실제로 본 active 세션 수.
-            // 샘플러는 플랫폼 스레드라 캐리어가 전부 pin 돼도 굶지 않는다.
+            // 測定中のサンプリング: プール待ち数、DB が実際に見た active セッション数。
+            // サンプラーはプラットフォームスレッドなので、キャリアが全部 pin されても飢えない。
             long elapsedNanos;
             AtomicInteger maxAwaiting = new AtomicInteger();
             AtomicInteger maxDbActive = new AtomicInteger();
@@ -152,14 +152,14 @@ public class VthreadApplication implements CommandLineRunner {
             try (PreparedStatement ps = probe.prepareStatement(
                     "SELECT count(*) FROM pg_stat_activity WHERE application_name = ? AND state = 'active'")) {
                 ps.setString(1, appName);
-                ps.setQueryTimeout(2); // 샘플 하나가 측정 종료를 붙잡지 않게
+                ps.setQueryTimeout(2); // サンプル 1つが測定終了を引き止めないように
                 sampler.scheduleAtFixedRate(() -> {
                     maxAwaiting.accumulateAndGet(ds.getHikariPoolMXBean().getThreadsAwaitingConnection(), Math::max);
                     try (ResultSet rs = ps.executeQuery()) {
                         rs.next();
                         maxDbActive.accumulateAndGet(rs.getInt(1), Math::max);
                     } catch (SQLException e) {
-                        log.warn("pg_stat_activity 샘플 실패: {}", e.toString());
+                        log.warn("pg_stat_activity サンプル失敗: {}", e.toString());
                     }
                 }, 0, 100, TimeUnit.MILLISECONDS);
 
@@ -169,7 +169,7 @@ public class VthreadApplication implements CommandLineRunner {
                 if (pinned != null) pinned.stopAndCount();
                 sampler.shutdown();
                 if (!sampler.awaitTermination(5, TimeUnit.SECONDS)) {
-                    // ps 를 닫기 전에 샘플러가 확실히 손을 떼게 한다
+                    // ps を閉じる前にサンプラーが確実に手を離すようにする
                     sampler.shutdownNow();
                     sampler.awaitTermination(5, TimeUnit.SECONDS);
                 }
@@ -179,13 +179,13 @@ public class VthreadApplication implements CommandLineRunner {
             exec.shutdown();
             boolean terminated = exec.awaitTermination(connTimeoutMs + 30_000L, TimeUnit.MILLISECONDS);
             if (!terminated) {
-                log.warn("워커가 제때 끝나지 않아 interrupt 한다");
+                log.warn("ワーカーが時間内に終わらないため interrupt する");
                 exec.shutdownNow();
                 terminated = exec.awaitTermination(10, TimeUnit.SECONDS);
             }
 
-            // 워커가 다 끝난 뒤에만 합산한다(awaitTermination 성공 = happens-before). 아직 도는 워커의
-            // Histogram 을 읽으면 값이 찢어지거나 예외가 난다 → 그때는 지연·처리량 칸을 -1 로 남기고 표시한다.
+            // ワーカーが全部終わった後でのみ合算する(awaitTermination 成功 = happens-before)。まだ動いているワーカーの
+            // Histogram を読むと値が壊れたり例外が出たりする → その場合は遅延・スループットのセルを -1 にして明示する。
             Histogram h = new Histogram(3);
             int starved = 0;
             if (terminated) {
@@ -195,8 +195,8 @@ public class VthreadApplication implements CommandLineRunner {
                 }
             } else {
                 starved = -1;
-                ctl.lastError = "INCOMPLETE: 워커가 종료되지 않아 지연·처리량을 집계하지 않음";
-                log.error("워커가 끝내 종료되지 않았다 — 이 행의 ops/지연/기아는 -1 (미집계)");
+                ctl.lastError = "INCOMPLETE: ワーカーが終了しないため遅延・スループットを集計しない";
+                log.error("ワーカーが最後まで終了しなかった — この行の ops/遅延/飢餓は -1 (未集計)");
             }
 
             long pinnedCount = -1;
@@ -219,18 +219,18 @@ public class VthreadApplication implements CommandLineRunner {
                     jfr, pinnedCount, fmt(pinnedAvg), pinnedTop);
             append(out, row);
 
-            log.info("ops/s={} p50={} p99={} max={} ms · timeouts={} errors={} · 기아 작업={}/{} · 풀대기 최대={} · DB active 최대={}{}",
+            log.info("ops/s={} p50={} p99={} max={} ms · timeouts={} errors={} · 飢餓タスク={}/{} · プール待ち最大={} · DB active 最大={}{}",
                     fmt(opsPerSec), ms(h.getValueAtPercentile(50)), ms(h.getValueAtPercentile(99)),
                     ms(h.getMaxValue()), ctl.timeouts.sum(), ctl.otherErrors.sum(), starved, tasks,
                     maxAwaiting.get(), maxDbActive.get(),
                     jfr ? " · pinned=" + pinnedCount + " (" + pinnedTop + ")" : "");
             if (pinned != null) log.info("JFR → {}", pinned.file().toAbsolutePath());
-            if (ctl.lastError != null) log.info("마지막 오류: {}", ctl.lastError);
+            if (ctl.lastError != null) log.info("最終エラー: {}", ctl.lastError);
             log.info("→ {}", out.toAbsolutePath());
         }
     }
 
-    /** 드라이버 버전까지 넣는다 — H4 는 같은 설정에서 드라이버만 바꿔 돌리므로 빠지면 파일이 서로 덮인다. */
+    /** ドライバのバージョンまで入れる — H4 は同じ設定でドライバだけ替えて回すので、抜けるとファイルが互いに上書きされる。 */
     private static Path jfrFile(Path out, String runId, String pgjdbc, String threads, Mode mode, int tasks, int rep) {
         Path dir = out.toAbsolutePath().getParent().resolve("jfr");
         return dir.resolve(String.format("%s-jdk%d-pgjdbc%s-%s-%s-%d-r%d.jfr",

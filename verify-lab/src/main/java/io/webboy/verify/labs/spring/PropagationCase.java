@@ -30,12 +30,12 @@ public class PropagationCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "REQUIRED 와 REQUIRES_NEW 의 차이를 롤백 관점에서 설명해 주세요.";
+        return "REQUIRED と REQUIRES_NEW の違いをロールバックの観点から説明してください。";
     }
 
     @Override
     public String claim() {
-        return "REQUIRES_NEW 는 물리적으로 별도 트랜잭션이라 바깥이 롤백돼도 남고, REQUIRED 는 같은 트랜잭션이라 함께 사라진다";
+        return "REQUIRES_NEW は物理的に別トランザクションなので外側がロールバックされても残り、REQUIRED は同じトランザクションなので一緒に消える";
     }
 
     @Override
@@ -47,7 +47,7 @@ public class PropagationCase extends VerificationCase {
         try {
             service.outerFailsAfterInnerRequiresNew(outerNew, innerNew);
         } catch (IllegalStateException expected) {
-            evidence.fact("REQUIRES_NEW 시나리오 예외", expected.getMessage());
+            evidence.fact("REQUIRES_NEW シナリオの例外", expected.getMessage());
         }
 
         String outerSame = "outer-same-" + tag;
@@ -55,7 +55,7 @@ public class PropagationCase extends VerificationCase {
         try {
             service.outerFailsAfterInnerRequired(outerSame, innerSame);
         } catch (IllegalStateException expected) {
-            evidence.fact("REQUIRED 시나리오 예외", expected.getMessage());
+            evidence.fact("REQUIRED シナリオの例外", expected.getMessage());
         }
 
         long outerNewCount = notes.countByText(outerNew);
@@ -63,16 +63,16 @@ public class PropagationCase extends VerificationCase {
         long outerSameCount = notes.countByText(outerSame);
         long innerSameCount = notes.countByText(innerSame);
 
-        evidence.fact("바깥(REQUIRES_NEW 시나리오) 저장 건수", outerNewCount);
-        evidence.fact("내부 REQUIRES_NEW 저장 건수", innerNewCount);
-        evidence.fact("바깥(REQUIRED 시나리오) 저장 건수", outerSameCount);
-        evidence.fact("내부 REQUIRED 저장 건수", innerSameCount);
+        evidence.fact("外側(REQUIRES_NEW シナリオ)の保存件数", outerNewCount);
+        evidence.fact("内部 REQUIRES_NEW の保存件数", innerNewCount);
+        evidence.fact("外側(REQUIRED シナリオ)の保存件数", outerSameCount);
+        evidence.fact("内部 REQUIRED の保存件数", innerSameCount);
 
-        evidence.expectEquals("바깥 트랜잭션 데이터는 롤백된다", 0L, outerNewCount);
-        evidence.expectEquals("REQUIRES_NEW 내부 데이터는 살아남는다", 1L, innerNewCount);
-        evidence.expectEquals("REQUIRED 시나리오는 바깥도 롤백", 0L, outerSameCount);
-        evidence.expectEquals("REQUIRED 내부도 함께 롤백된다", 0L, innerSameCount);
+        evidence.expectEquals("外側トランザクションのデータはロールバックされる", 0L, outerNewCount);
+        evidence.expectEquals("REQUIRES_NEW 内部のデータは生き残る", 1L, innerNewCount);
+        evidence.expectEquals("REQUIRED シナリオでは外側もロールバック", 0L, outerSameCount);
+        evidence.expectEquals("REQUIRED 内部も一緒にロールバックされる", 0L, innerSameCount);
 
-        evidence.note("REQUIRES_NEW 는 커넥션을 하나 더 점유한다 — 풀 크기 산정 시 반드시 고려한다.");
+        evidence.note("REQUIRES_NEW はコネクションをもう 1 本占有する — プールサイズの見積もりで必ず考慮する。");
     }
 }

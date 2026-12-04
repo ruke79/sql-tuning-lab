@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * pgbench 기본 스크립트(TPC-B 계열)와 동일한 트랜잭션을 멀티스레드로 실행한다.
+ * pgbench の標準スクリプト(TPC-B 系)と同じトランザクションをマルチスレッドで実行する。
  *
  *   BEGIN;
  *   UPDATE pgbench_accounts SET abalance = abalance + :delta WHERE aid = :aid;
@@ -28,10 +28,10 @@ import java.util.concurrent.atomic.AtomicLong;
  *   INSERT INTO pgbench_history (tid, bid, aid, delta, mtime) VALUES (...);
  *   COMMIT;
  *
- * 튜닝 관찰 포인트:
- *  - clients 를 늘리면 branches(스케일당 1행) UPDATE 에서 row lock 경합 발생
- *  - synchronous_commit off/on 에 따른 TPS 차이 (WAL flush)
- *  - fillfactor 와 n_tup_hot_upd (HOT 업데이트 비율)
+ * チューニングの観察ポイント:
+ *  - clients を増やすと branches(スケールあたり 1行) の UPDATE で row lock 競合が発生
+ *  - synchronous_commit off/on による TPS の差 (WAL flush)
+ *  - fillfactor と n_tup_hot_upd (HOT 更新の比率)
  */
 public class TpcbWorkload {
 
@@ -39,7 +39,7 @@ public class TpcbWorkload {
 
     private final DataSource dataSource;
     private final int scale;
-    /** null 이면 서버 기본값을 그대로 쓴다. 실험 때만 세션에 건다. */
+    /** null ならサーバのデフォルト値をそのまま使う。実験時だけセッションに設定する。 */
     private final Boolean syncCommit;
 
     public TpcbWorkload(DataSource dataSource, int scale) {
@@ -56,9 +56,9 @@ public class TpcbWorkload {
         AtomicBoolean stop = new AtomicBoolean(false);
         AtomicLong committed = new AtomicLong();
         AtomicLong errors = new AtomicLong();
-        // **죽은 워커를 센다.** 예전에는 catch 에서 로그만 찍고 끝이라, 워커가 절반 죽어도
-        // errors=0 에 TPS 가 멀쩡히 찍혔다. 실측(32코어, clients=256): 56개가
-        // "Connection is not available" 로 죽었는데 errors=0, TPS=12,820 이었다.
+        // **死んだワーカーを数える。** 以前は catch でログを出すだけだったので、ワーカーが半分死んでも
+        // errors=0 で TPS がまともに出ていた。実測(32コア、clients=256): 56個が
+        // "Connection is not available" で死んだのに errors=0、TPS=12,820 だった。
         AtomicLong died = new AtomicLong();
         List<Long> latenciesMicro = java.util.Collections.synchronizedList(new ArrayList<>());
 
@@ -66,8 +66,8 @@ public class TpcbWorkload {
         for (int c = 0; c < clients; c++) {
             pool.submit(() -> {
                 try (Connection conn = dataSource.getConnection()) {
-                    // 세션 단위로만 건다 — 서버 설정을 바꾸지 않으므로 재시작도 원복도 없다.
-                    // (shared_buffers 와 달리 synchronous_commit 은 세션에서 바꿀 수 있다.)
+                    // セッション単位でのみ設定する — サーバ設定を変えないので再起動も原状復帰もない。
+                    // (shared_buffers と違い、synchronous_commit はセッションで変えられる。)
                     if (syncCommit != null) {
                         try (var st = conn.createStatement()) {
                             st.execute("SET synchronous_commit = " + (syncCommit ? "on" : "off"));
@@ -88,7 +88,7 @@ public class TpcbWorkload {
                     }
                 } catch (SQLException e) {
                     died.incrementAndGet();
-                    // 워커마다 한 줄씩 찍으면 수백 줄이 쏟아져 결과가 파묻힌다. 첫 줄만 남긴다.
+                    // ワーカーごとに 1行ずつ出すと数百行が溢れて結果が埋もれる。最初の 1行だけ残す。
                     if (died.get() == 1) log.error("worker died: {}", e.getMessage());
                 }
                 return null;
@@ -106,16 +106,16 @@ public class TpcbWorkload {
         lat.sort(Long::compareTo);
         log.info("========== TPC-B RESULT ==========");
         log.info("clients={}, duration={}s, scale={}, synchronous_commit={}", clients, seconds, scale,
-                syncCommit == null ? "(서버 기본값)" : (syncCommit ? "on" : "off"));
+                syncCommit == null ? "(サーバのデフォルト値)" : (syncCommit ? "on" : "off"));
         log.info("committed={}, errors={}, TPS={}", committed.get(), errors.get(),
                 String.format("%.1f", committed.get() / elapsed));
-        // 죽은 워커가 있으면 **이 줄은 측정이 아니다.** 살아 있던 워커 수가 중간에 줄었으므로
-        // 'clients=N 의 처리량'이라고 부를 수 없고, 그대로 표에 넣으면 무릎처럼 보인다.
+        // 死んだワーカーがいれば **この行は測定ではない。** 生きていたワーカー数が途中で減ったので
+        // 「clients=N のスループット」とは呼べず、そのまま表に入れると膝のように見える。
         if (died.get() > 0) {
-            log.error("[무효] 워커 {}/{} 가 도중에 죽었다 — 위 TPS 는 clients={} 의 측정이 아니다.",
+            log.error("[無効] ワーカー {}/{} が途中で死んだ — 上の TPS は clients={} の測定ではない。",
                     died.get(), clients, clients);
-            log.error("       죽은 워커는 errors 에 안 잡힌다(커넥션을 못 얻어 트랜잭션을 시작도 못 했다).");
-            log.error("       대개 원인은 커넥션 풀/서버 상한이다: SHOW max_connections;");
+            log.error("       死んだワーカーは errors に計上されない(コネクションを得られずトランザクションを開始すらできなかった)。");
+            log.error("       原因はたいていコネクションプール/サーバの上限である: SHOW max_connections;");
         }
         if (!lat.isEmpty()) {
             log.info("latency avg={}ms p50={}ms p95={}ms p99={}ms max={}ms",

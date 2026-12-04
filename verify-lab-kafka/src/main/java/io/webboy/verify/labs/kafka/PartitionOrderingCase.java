@@ -17,11 +17,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Q41 — "Kafka 는 순서를 보증한다"는 말의 정확한 범위.
+ * Q41 — 「Kafka は順序を保証する」という言葉の正確な範囲。
  *
- * <p>{@code MSA-02} 는 이 명제를 자바 코드로 흉내 내지만, 여기서는 <b>실제 브로커</b>에
- * 파티션 3개짜리 토픽을 만들고 관측한다. 그리고 RabbitMQ 와의 결정적 차이인
- * <b>오프셋 되감기 재소비</b>도 함께 확인한다.
+ * <p>{@code MSA-02} はこの命題を Java コードで模倣するが、ここでは<b>実際のブローカー</b>に
+ * パーティション 3個のトピックを作って観測する。さらに RabbitMQ との決定的な違いである
+ * <b>オフセット巻き戻しによる再消費</b>も併せて確認する。
  */
 @Component
 public class PartitionOrderingCase extends VerificationCase {
@@ -48,12 +48,12 @@ public class PartitionOrderingCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "Kafka 와 RabbitMQ 를 어떤 기준으로 고릅니까? 순서 보증은 어디까지 됩니까?";
+        return "Kafka と RabbitMQ はどんな基準で選びますか？順序保証はどこまで効きますか？";
     }
 
     @Override
     public String claim() {
-        return "Kafka 의 순서 보증은 토픽 전체가 아니라 파티션 단위다 — 같은 키는 같은 파티션에 가므로 그 키 안에서는 순서가 지켜지지만 토픽 전체 순서는 지켜지지 않는다. 그리고 소비해도 로그가 남아 오프셋을 되감으면 같은 메시지를 다시 처리할 수 있다";
+        return "Kafka の順序保証はトピック全体ではなくパーティション単位である — 同じキーは同じパーティションに入るのでそのキーの中では順序が守られるが、トピック全体の順序は守られない。また、消費してもログが残るため、オフセットを巻き戻せば同じメッセージを再処理できる";
     }
 
     @Override
@@ -62,10 +62,10 @@ public class PartitionOrderingCase extends VerificationCase {
             KafkaAvailability.markUnavailable(evidence, brokers);
             return;
         }
-        evidence.fact("브로커", brokers.clusterDescription());
+        evidence.fact("ブローカー", brokers.clusterDescription());
         brokers.recreateTopic(TOPIC, PARTITIONS);
 
-        // 키 3개 × 8건을 번갈아 발행한다 (전체 순서와 키별 순서를 구분해 보기 위해)
+        // キー 3個 × 8件を交互に発行する (全体の順序とキーごとの順序を区別して見るため)
         List<String> keys = List.of("order-A", "order-B", "order-C");
         try (KafkaProducer<String, String> producer = brokers.producer(Map.of())) {
             for (int seq = 0; seq < MESSAGES_PER_KEY; seq++) {
@@ -77,34 +77,34 @@ public class PartitionOrderingCase extends VerificationCase {
 
         Consumed first = consumeAll("verify-ordering-group");
 
-        evidence.fact("파티션 수 / 발행 건수", PARTITIONS + " / " + (keys.size() * MESSAGES_PER_KEY));
-        evidence.fact("키가 배치된 파티션", first.partitionByKey.toString());
-        evidence.fact("소비된 건수", first.records.size());
+        evidence.fact("パーティション数 / 発行件数", PARTITIONS + " / " + (keys.size() * MESSAGES_PER_KEY));
+        evidence.fact("キーが配置されたパーティション", first.partitionByKey.toString());
+        evidence.fact("消費された件数", first.records.size());
 
         boolean perKeyOrdered = keys.stream().allMatch(key -> isOrdered(first.records, key));
         boolean globallyOrdered = isGloballyOrdered(first.records);
         boolean singlePartitionPerKey = first.partitionByKey.values().stream().allMatch(v -> v.size() == 1);
 
-        evidence.fact("키별 순서가 지켜졌는가", perKeyOrdered);
-        evidence.fact("토픽 전체 순서가 지켜졌는가", globallyOrdered);
-        evidence.fact("소비 순서 앞 9건", preview(first.records));
+        evidence.fact("キーごとの順序が守られたか", perKeyOrdered);
+        evidence.fact("トピック全体の順序が守られたか", globallyOrdered);
+        evidence.fact("消費順の先頭 9件", preview(first.records));
 
-        evidence.expect("같은 키는 항상 한 파티션에만 들어간다", singlePartitionPerKey);
-        evidence.expect("키(파티션) 안에서는 발행 순서가 그대로 유지된다", perKeyOrdered);
-        evidence.expect("토픽 전체로 보면 발행 순서가 유지되지 않는다", !globallyOrdered);
+        evidence.expect("同じキーは常に 1つのパーティションにだけ入る", singlePartitionPerKey);
+        evidence.expect("キー(パーティション)の中では発行順がそのまま維持される", perKeyOrdered);
+        evidence.expect("トピック全体で見ると発行順は維持されない", !globallyOrdered);
 
-        // 오프셋 되감기 — 같은 그룹으로 처음부터 다시 읽는다
+        // オフセット巻き戻し — 同じグループで最初から読み直す
         Consumed replayed = consumeAll("verify-ordering-group-replay");
-        evidence.fact("오프셋을 되감아 다시 소비한 건수", replayed.records.size());
-        evidence.expectEquals("소비해도 로그는 남아 있어 전건을 다시 처리할 수 있다",
+        evidence.fact("オフセットを巻き戻して再消費した件数", replayed.records.size());
+        evidence.expectEquals("消費してもログは残っているので全件を再処理できる",
                 first.records.size(), replayed.records.size());
 
         brokers.deleteTopic(TOPIC);
 
-        evidence.note("파티션을 늘리면 처리량은 늘지만 '전체 순서'는 그만큼 더 깨진다. 순서가 필요한 단위(주문 ID·사용자 ID)를 키로 잡는 것이 설계의 핵심이고, 순서 단위가 곧 병렬성의 상한이 된다.");
-        evidence.note("RabbitMQ 는 소비하면 큐에서 사라지므로 되감기가 없다. 재처리하려면 발행자가 다시 보내야 한다 — '로그가 남는가'가 두 제품의 가장 큰 차이다.");
-        evidence.note("키를 지정하지 않으면 라운드로빈(정확히는 sticky partitioner)으로 흩어져 순서 보증이 아예 없어진다.");
-        evidence.note("파티션 수를 나중에 늘리면 같은 키가 다른 파티션으로 갈 수 있어 그 시점에 순서가 한 번 깨진다 — 운영 중 파티션 증설이 위험한 이유다.");
+        evidence.note("パーティションを増やすとスループットは上がるが、「全体の順序」はその分さらに崩れる。順序が必要な単位(注文 ID・ユーザー ID)をキーにすることが設計の要であり、順序の単位がそのまま並列性の上限になる。");
+        evidence.note("RabbitMQ は消費するとキューから消えるため巻き戻しがない。再処理するには発行側が送り直す必要がある — 「ログが残るか」が両製品の最大の違いである。");
+        evidence.note("キーを指定しないとラウンドロビン(正確には sticky partitioner)で散らばり、順序保証はまったくなくなる。");
+        evidence.note("パーティション数を後から増やすと同じキーが別のパーティションに行くことがあり、その時点で順序が一度崩れる — 運用中のパーティション増設が危険な理由である。");
     }
 
     private Consumed consumeAll(String groupId) {
@@ -148,7 +148,7 @@ public class PartitionOrderingCase extends VerificationCase {
         return true;
     }
 
-    /** 발행은 seq 0 의 A·B·C → seq 1 의 A·B·C … 순이었다. 소비도 그 순서면 전체 순서가 지켜진 것이다. */
+    /** 発行は seq 0 の A・B・C → seq 1 の A・B・C … の順だった。消費もその順なら全体の順序が守られたことになる。 */
     private boolean isGloballyOrdered(List<ConsumerRecord<String, String>> records) {
         int previous = -1;
         for (ConsumerRecord<String, String> record : records) {
@@ -165,7 +165,7 @@ public class PartitionOrderingCase extends VerificationCase {
         return records.stream().limit(9)
                 .map(r -> "p" + r.partition() + ":" + r.value())
                 .reduce((a, b) -> a + " → " + b)
-                .orElse("(없음)");
+                .orElse("(なし)");
     }
 
     private record Consumed(List<ConsumerRecord<String, String>> records,
@@ -174,7 +174,7 @@ public class PartitionOrderingCase extends VerificationCase {
         }
     }
 
-    /** 다른 케이스에서도 쓰는 파티션 조회 헬퍼. */
+    /** 他のケースでも使うパーティション照会ヘルパー。 */
     static TopicPartition partition(String topic, int number) {
         return new TopicPartition(topic, number);
     }

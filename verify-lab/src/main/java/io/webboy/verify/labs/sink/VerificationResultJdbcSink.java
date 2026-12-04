@@ -12,18 +12,18 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * 검증 결과를 PostgreSQL 테이블에 적재한다 — Grafana 가 읽는 원천.
+ * 検証結果を PostgreSQL テーブルに格納する — Grafana が読むデータソース。
  *
- * <p>설계 결정:
+ * <p>設計判断:
  * <ul>
- *   <li><b>md 리포트를 대체하지 않는다.</b> 리포트는 사람이 읽는 판정 근거이고,
- *       이 테이블은 대시보드가 읽는 시계열이다. 목적이 다르므로 둘 다 남긴다.</li>
- *   <li><b>run_id 로 실행 단위를 묶는다.</b> Grafana 의 "최근 실행" 패널이
- *       {@code WHERE run_id = (SELECT ... ORDER BY run_at DESC LIMIT 1)} 로 잘라 쓴다.</li>
- *   <li><b>expectations/notes 는 텍스트로 펴서 넣는다.</b> 대시보드에서 근거를 보여 주는
- *       용도라 구조화가 필요 없고, JSONB 로 하면 케이스 쪽 직렬화 의존이 생긴다.</li>
- *   <li><b>적재 실패가 검증을 실패시키면 안 된다.</b> 테이블이 없거나 권한이 없어도
- *       검증 자체는 유효하다 — 경고만 남기고 삼킨다.</li>
+ *   <li><b>md レポートを置き換えない。</b> レポートは人が読む判定根拠であり、
+ *       このテーブルはダッシュボードが読む時系列だ。目的が違うので両方残す。</li>
+ *   <li><b>run_id で実行単位をまとめる。</b> Grafana の「最新実行」パネルが
+ *       {@code WHERE run_id = (SELECT ... ORDER BY run_at DESC LIMIT 1)} で切り出して使う。</li>
+ *   <li><b>expectations/notes はテキストに展開して入れる。</b> ダッシュボードで根拠を見せる
+ *       用途なので構造化は不要で、JSONB にするとケース側のシリアライズへの依存が生じる。</li>
+ *   <li><b>格納の失敗で検証を失敗させてはならない。</b> テーブルや権限がなくても
+ *       検証自体は有効だ — 警告だけ残して握りつぶす。</li>
  * </ul>
  */
 @Component
@@ -41,7 +41,7 @@ public class VerificationResultJdbcSink {
         this.enabled = enabled;
     }
 
-    /** @param trigger 무엇이 이 실행을 만들었는가 — {@code test-suite} | {@code web} */
+    /** @param trigger 何がこの実行を起こしたか — {@code test-suite} | {@code web} */
     public void record(List<VerificationResult> results, String trigger) {
         if (!enabled || results.isEmpty()) {
             return;
@@ -61,15 +61,15 @@ public class VerificationResultJdbcSink {
                         r.verdict().name(), r.acceptable(), r.nondeterministic(), r.elapsedMillis(),
                         expectationsText(r), factsText(r), r.error());
             }
-            log.info("verify_result 적재: run_id={} cases={} trigger={}", runId, results.size(), trigger);
+            log.info("verify_result 格納: run_id={} cases={} trigger={}", runId, results.size(), trigger);
         } catch (Exception e) {
-            log.warn("verify_result 적재 실패(검증 판정에는 영향 없음): {}", e.getMessage());
+            log.warn("verify_result 格納失敗(検証の判定には影響なし): {}", e.getMessage());
         }
     }
 
     /**
-     * 스키마를 코드가 소유한다. Grafana 프로비저닝(docker/verify/grafana)과 이 DDL 이
-     * 같은 컬럼명을 보므로, 바꿀 때는 대시보드 JSON 도 같이 바꿔야 한다.
+     * スキーマはコードが所有する。Grafana のプロビジョニング(docker/verify/grafana)とこの DDL が
+     * 同じカラム名を参照するので、変えるときはダッシュボード JSON も一緒に変える必要がある。
      */
     private void ensureTable() {
         jdbc.execute("""

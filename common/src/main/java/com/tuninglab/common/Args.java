@@ -4,8 +4,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * "command --key=value" 형태의 단순 CLI 인자 파서.
- * 예) java -jar tpch.jar load --db=postgres --sf=1 --dir=./data/tpch
+ * "command --key=value" 形式の単純な CLI 引数パーサー。
+ * 例) java -jar tpch.jar load --db=postgres --sf=1 --dir=./data/tpch
  */
 public class Args {
 

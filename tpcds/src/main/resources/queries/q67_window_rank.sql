@@ -1,5 +1,5 @@
--- TPC-DS Q67 계열(단순화): 윈도우 함수 rank()
--- 튜닝 포인트: 집계 + 윈도우 함수의 정렬 비용, work_mem/sort_buffer 영향
+-- TPC-DS Q67 系(簡略化): ウィンドウ関数 rank()
+-- チューニングポイント: 集計 + ウィンドウ関数のソートコスト、work_mem/sort_buffer の影響
 select *
 from (
     select

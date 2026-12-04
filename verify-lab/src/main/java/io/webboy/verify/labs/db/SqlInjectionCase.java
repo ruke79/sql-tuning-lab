@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.Set;
 
-/** Q104 — 프리페어드 스테이트먼트가 "구조상" 안전한 이유. */
+/** Q104 — プリペアドステートメントが「構造上」安全な理由。 */
 @Component
 public class SqlInjectionCase extends VerificationCase {
 
@@ -32,12 +32,12 @@ public class SqlInjectionCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "프리페어드 스테이트먼트는 왜 안전합니까? 이스케이프 처리와 무엇이 다릅니까?";
+        return "プリペアドステートメントはなぜ安全なのですか?エスケープ処理と何が違いますか?";
     }
 
     @Override
     public String claim() {
-        return "구문 트리가 먼저 확정되므로 바인딩된 값은 SQL 구문의 일부가 될 수 없다. 다만 컬럼명·테이블명은 바인딩 대상이 아니라 화이트리스트가 따로 필요하다";
+        return "構文木が先に確定するので、バインドされた値は SQL 構文の一部になれない。ただしカラム名・テーブル名はバインド対象ではないので、別途ホワイトリストが必要だ";
     }
 
     @Override
@@ -58,22 +58,22 @@ public class SqlInjectionCase extends VerificationCase {
         boolean allowedColumn = SORTABLE_COLUMNS.contains("username");
         boolean rejectedColumn = !SORTABLE_COLUMNS.contains("username; DROP TABLE injection_demo");
 
-        evidence.fact("공격 페이로드", PAYLOAD);
-        evidence.fact("전체 행 수", 3);
-        evidence.fact("문자열 결합 쿼리가 반환한 행 수", concatCount);
-        evidence.fact("바인딩 쿼리가 반환한 행 수", boundCount);
-        evidence.fact("정상 값 바인딩 시 행 수", normalCount);
-        evidence.fact("ORDER BY 화이트리스트 통과 (username)", allowedColumn);
-        evidence.fact("ORDER BY 화이트리스트 차단 (주입 시도)", rejectedColumn);
+        evidence.fact("攻撃ペイロード", PAYLOAD);
+        evidence.fact("全行数", 3);
+        evidence.fact("文字列連結クエリが返した行数", concatCount);
+        evidence.fact("バインドクエリが返した行数", boundCount);
+        evidence.fact("正常値をバインドしたときの行数", normalCount);
+        evidence.fact("ORDER BY ホワイトリスト通過 (username)", allowedColumn);
+        evidence.fact("ORDER BY ホワイトリスト遮断 (インジェクション試行)", rejectedColumn);
 
-        evidence.expectEquals("문자열 결합은 조건이 무력화되어 전건이 노출된다", 3L, concatCount);
-        evidence.expectEquals("바인딩하면 페이로드는 '문자열 값'일 뿐이라 0건이다", 0L, boundCount);
-        evidence.expectEquals("정상 값 바인딩은 정상 동작한다", 1L, normalCount);
-        evidence.expect("컬럼명은 화이트리스트로만 통과시킨다", allowedColumn && rejectedColumn);
+        evidence.expectEquals("文字列連結では条件が無力化され、全件が露出する", 3L, concatCount);
+        evidence.expectEquals("バインドすればペイロードは「文字列値」にすぎず 0 件である", 0L, boundCount);
+        evidence.expectEquals("正常値のバインドは正常に動作する", 1L, normalCount);
+        evidence.expect("カラム名はホワイトリストでのみ通す", allowedColumn && rejectedColumn);
 
         jdbc.execute("DROP TABLE IF EXISTS injection_demo");
 
-        evidence.note("이스케이프는 '위험한 문자를 무해하게 바꾸는' 사후 대증요법이라 DB 종류·문자 인코딩에 따라 빠짐이 생긴다.");
-        evidence.note("동적 ORDER BY / 테이블명은 플레이스홀더로 바인딩할 수 없으므로 이 보증의 바깥이다 — 별도 방어가 필요하다.");
+        evidence.note("エスケープは「危険な文字を無害に変える」事後的な対症療法なので、DB の種類・文字エンコーディングによって漏れが生じる。");
+        evidence.note("動的な ORDER BY / テーブル名はプレースホルダでバインドできないので、この保証の外側にある — 別途防御が必要だ。");
     }
 }

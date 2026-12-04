@@ -1,4 +1,4 @@
-# scripts/mysql-index 공용 — 실험 중단 시 로더/인덱스 잔여물을 치우는 안전망.
+# scripts/mysql-index 共通 — 実験中断時にローダー/インデックスの残骸を片付ける安全網。
 EXP_PIDS=""
 exp_kill_bg() {
   [ -z "${EXP_PIDS:-}" ] && return 0

@@ -16,7 +16,7 @@ public final class VerificationReport {
 
     public static String toConsole(List<VerificationResult> results) {
         StringBuilder sb = new StringBuilder();
-        sb.append("\n==================== 면접 답변 검증 결과 ====================\n");
+        sb.append("\n==================== 面接回答の検証結果 ====================\n");
         sb.append(String.format("%-12s %-12s %-14s %8s  %s%n", "ID", "CATEGORY", "VERDICT", "TIME(ms)", "CLAIM"));
         sb.append("-".repeat(110)).append('\n');
         for (VerificationResult r : results) {
@@ -29,35 +29,35 @@ public final class VerificationReport {
     }
 
     /**
-     * 케이스 하나를 콘솔에 자세히 펼친다 — 케이스별 실행에서 <b>무엇을 보고 그렇게 판정했는지</b>를
-     * 리포트 파일을 열지 않고 바로 확인하기 위한 것이다.
+     * ケース 1つをコンソールに詳しく展開する — ケース単位の実行で<b>何を見てそう判定したか</b>を
+     * レポートファイルを開かずにすぐ確認するためのものである。
      */
     public static String describe(VerificationResult r) {
         String line = "─".repeat(100);
         StringBuilder sb = new StringBuilder();
         sb.append('\n').append(line).append('\n');
         sb.append(String.format("%s  [%s]  %s  (%d ms)%n", r.id(), r.category(), badge(r), r.elapsedMillis()));
-        sb.append("질문: ").append(r.question()).append('\n');
-        sb.append("주장: ").append(r.claim()).append('\n');
+        sb.append("質問: ").append(r.question()).append('\n');
+        sb.append("主張: ").append(r.claim()).append('\n');
         if (r.error() != null) {
-            sb.append("오류: ").append(r.error()).append('\n');
+            sb.append("エラー: ").append(r.error()).append('\n');
         }
         if (!r.facts().isEmpty()) {
-            sb.append("── 관측값\n");
+            sb.append("── 観測値\n");
             r.facts().forEach((key, value) ->
                     sb.append("   · ").append(key).append(" = ").append(truncate(value, 120)).append('\n'));
         }
         if (!r.expectations().isEmpty()) {
-            sb.append("── 검증 항목\n");
+            sb.append("── 検証項目\n");
             for (Evidence.Expectation expectation : r.expectations()) {
                 sb.append("   ").append(expectation.satisfied() ? "[O]" : "[X]").append(' ')
                         .append(expectation.description())
-                        .append(expectation.flaky() ? "   (환경 의존)" : "")
+                        .append(expectation.flaky() ? "   (環境依存)" : "")
                         .append('\n');
             }
         }
         if (!r.notes().isEmpty()) {
-            sb.append("── 메모\n");
+            sb.append("── メモ\n");
             for (String note : r.notes()) {
                 sb.append("   - ").append(note).append('\n');
             }
@@ -71,23 +71,23 @@ public final class VerificationReport {
         long refuted = results.stream().filter(r -> r.verdict() == Verdict.REFUTED).count();
         long inconclusive = results.stream().filter(r -> r.verdict() == Verdict.INCONCLUSIVE).count();
         long error = results.stream().filter(r -> r.verdict() == Verdict.ERROR).count();
-        return "합계 " + results.size() + "건 | CONFIRMED " + confirmed
+        return "合計 " + results.size() + "件 | CONFIRMED " + confirmed
                 + " | REFUTED " + refuted + " | INCONCLUSIVE " + inconclusive + " | ERROR " + error;
     }
 
     public static String toMarkdown(List<VerificationResult> results) {
         StringBuilder sb = new StringBuilder();
-        sb.append("# 면접 답변 검증 리포트\n\n");
-        sb.append("- 생성 시각: ")
+        sb.append("# 面接回答の検証レポート\n\n");
+        sb.append("- 生成日時: ")
           .append(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")))
           .append('\n');
-        sb.append("- 실행 환경: Java ").append(System.getProperty("java.version"))
+        sb.append("- 実行環境: Java ").append(System.getProperty("java.version"))
           .append(" / ").append(System.getProperty("os.name"))
-          .append(" / CPU ").append(Runtime.getRuntime().availableProcessors()).append("코어\n");
+          .append(" / CPU ").append(Runtime.getRuntime().availableProcessors()).append("コア\n");
         sb.append("- ").append(summaryLine(results)).append("\n\n");
 
-        sb.append("## 요약\n\n");
-        sb.append("| ID | 분류 | 판정 | 소요(ms) | 주장 |\n|---|---|---|---|---|\n");
+        sb.append("## 要約\n\n");
+        sb.append("| ID | 分類 | 判定 | 所要(ms) | 主張 |\n|---|---|---|---|---|\n");
         for (VerificationResult r : results) {
             sb.append("| ").append(r.id())
               .append(" | ").append(r.category())
@@ -98,26 +98,26 @@ public final class VerificationReport {
         }
         sb.append('\n');
 
-        sb.append("## 상세\n\n");
+        sb.append("## 詳細\n\n");
         for (VerificationResult r : results) {
             sb.append("### ").append(r.id()).append(" — ").append(badge(r)).append("\n\n");
-            sb.append("**질문**: ").append(r.question()).append("\n\n");
-            sb.append("**주장**: ").append(r.claim()).append("\n\n");
+            sb.append("**質問**: ").append(r.question()).append("\n\n");
+            sb.append("**主張**: ").append(r.claim()).append("\n\n");
             if (r.error() != null) {
-                sb.append("**오류**: `").append(r.error()).append("`\n\n");
+                sb.append("**エラー**: `").append(r.error()).append("`\n\n");
             }
             if (!r.expectations().isEmpty()) {
-                sb.append("**검증 항목**\n\n");
+                sb.append("**検証項目**\n\n");
                 for (Evidence.Expectation e : r.expectations()) {
                     sb.append("- ").append(e.satisfied() ? "[x] " : "[ ] ")
                       .append(e.description())
-                      .append(e.flaky() ? "  _(환경 의존)_" : "")
+                      .append(e.flaky() ? "  _(環境依存)_" : "")
                       .append('\n');
                 }
                 sb.append('\n');
             }
             if (!r.facts().isEmpty()) {
-                sb.append("**관측값**\n\n| 항목 | 값 |\n|---|---|\n");
+                sb.append("**観測値**\n\n| 項目 | 値 |\n|---|---|\n");
                 for (Map.Entry<String, String> f : r.facts().entrySet()) {
                     sb.append("| ").append(f.getKey()).append(" | `")
                       .append(escape(f.getValue())).append("` |\n");
@@ -125,7 +125,7 @@ public final class VerificationReport {
                 sb.append('\n');
             }
             if (!r.notes().isEmpty()) {
-                sb.append("**메모**\n\n");
+                sb.append("**メモ**\n\n");
                 for (String n : r.notes()) {
                     sb.append("- ").append(n).append('\n');
                 }

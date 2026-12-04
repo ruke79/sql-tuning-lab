@@ -8,8 +8,8 @@ import org.springframework.stereotype.Component;
 import java.util.function.Supplier;
 
 /**
- * Hibernate 통계로 "실제 발생한 SQL 문 수"를 세는 도우미.
- * {@code spring.jpa.properties.hibernate.generate_statistics=true} 가 전제다.
+ * Hibernate 統計で「実際に発行された SQL 文の数」を数えるヘルパー。
+ * {@code spring.jpa.properties.hibernate.generate_statistics=true} が前提だ。
  */
 @Component
 public class HibernateStats {
@@ -21,7 +21,7 @@ public class HibernateStats {
         this.statistics.setStatisticsEnabled(true);
     }
 
-    /** block 실행 중 준비된 JDBC statement 수를 반환한다. */
+    /** block 実行中に準備された JDBC statement の数を返す。 */
     public synchronized long countStatements(Runnable block) {
         statistics.clear();
         block.run();

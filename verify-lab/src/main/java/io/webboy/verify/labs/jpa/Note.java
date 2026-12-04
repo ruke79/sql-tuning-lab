@@ -6,7 +6,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Version;
 
-/** 트랜잭션/낙관적 락 검증용 최소 엔티티. */
+/** トランザクション/楽観ロック検証用の最小エンティティ。 */
 @Entity
 public class Note {
 

@@ -18,14 +18,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * sysbench oltp_read_write 와 유사한 트랜잭션 믹스:
+ * sysbench oltp_read_write に近いトランザクションミックス:
  *   point select x10, range select x1, index update x1, non-index update x1,
- *   delete+insert x1  (모두 한 트랜잭션)
+ *   delete+insert x1  (すべて 1つのトランザクション)
  *
- * 튜닝 관찰 포인트:
- *  - innodb_buffer_pool_size 대비 데이터 크기 → hit ratio, 디스크 read
- *  - hot-row 모드(--hot=true)로 특정 행에 갱신 집중 → row lock 경합 관찰
- *  - innodb_flush_log_at_trx_commit 0/1/2 에 따른 TPS 차이
+ * チューニングの観察ポイント:
+ *  - innodb_buffer_pool_size に対するデータサイズ → hit ratio、ディスク read
+ *  - hot-row モード(--hot=true)で特定の行に更新を集中 → row lock 競合を観察
+ *  - innodb_flush_log_at_trx_commit 0/1/2 による TPS の差
  */
 public class OltpWorkload {
 
@@ -117,7 +117,7 @@ public class OltpWorkload {
             ps.setLong(2, rangeStart + 99);
             try (ResultSet rs = ps.executeQuery()) { while (rs.next()) { rs.getString(1); } }
         }
-        // index update (k 컬럼: 보조 인덱스 갱신 비용)
+        // index update (k カラム: 補助インデックスの更新コスト)
         try (PreparedStatement ps = conn.prepareStatement(
                 "UPDATE " + table + " SET k = k + 1 WHERE id = ?")) {
             ps.setLong(1, nextId(rnd));
@@ -147,7 +147,7 @@ public class OltpWorkload {
 
     private long nextId(ThreadLocalRandom rnd) {
         if (hotRow) {
-            // 상위 100개 행에 90% 집중 → row lock 경합 유발
+            // 上位 100行に 90% を集中 → row lock 競合を誘発
             return rnd.nextInt(10) < 9 ? 1 + rnd.nextLong(100) : 1 + rnd.nextLong(tableSize);
         }
         return 1 + rnd.nextLong(tableSize);

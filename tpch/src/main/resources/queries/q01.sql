@@ -1,5 +1,5 @@
 -- Q1: Pricing Summary Report
--- 튜닝 포인트: lineitem 전체 스캔 + 집계. Parallel Seq Scan, work_mem(HashAgg) 관찰
+-- チューニングポイント: lineitem 全体スキャン + 集計。Parallel Seq Scan、work_mem(HashAgg) を観察
 select
     l_returnflag,
     l_linestatus,

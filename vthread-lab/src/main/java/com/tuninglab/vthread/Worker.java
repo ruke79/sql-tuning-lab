@@ -10,13 +10,13 @@ import java.sql.SQLTransientConnectionException;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * 작업 1개 = 커넥션 획득 → SELECT pg_sleep(s) → 반납 을 멈출 때까지 반복.
+ * 作業 1つ = コネクション取得 → SELECT pg_sleep(s) → 返却 を止めるまで繰り返す。
  *
- * <p>지연은 <b>워커 전용 Histogram</b> 에 기록한다(락 없음, 단일 작성자). 처음에는 공유
- * HdrHistogram {@code Recorder} 를 썼는데, 그 내부 ReentrantLock 을 기다리며 언마운트된 워커가
- * pin 된 캐리어 때문에 다시 마운트되지 못해 <b>측정 도구가 실험 대상의 기아에 말려들었다</b>
- * (JDK 21 · sync-io · 256 tasks 에서 측정 종료가 영원히 안 됨). 측정 경로에는 어떤 블로킹도 두지 않는다.
- * 합산은 워커가 모두 끝난 뒤(awaitTermination 이후 = happens-before) 메인 스레드가 한다.
+ * <p>遅延は<b>ワーカー専用の Histogram</b> に記録する(ロックなし、単一書き込み者)。当初は共有の
+ * HdrHistogram {@code Recorder} を使っていたが、その内部の ReentrantLock を待ってアンマウントされたワーカーが
+ * pin されたキャリアのせいで再マウントできず、<b>測定ツールが実験対象の飢餓に巻き込まれた</b>
+ * (JDK 21 · sync-io · 256 tasks で測定が永遠に終わらない)。測定経路にはいかなるブロッキングも置かない。
+ * 合算はワーカーが全部終わった後(awaitTermination 以降 = happens-before)にメインスレッドが行う。
  */
 final class Worker implements Runnable {
 
@@ -25,10 +25,10 @@ final class Worker implements Runnable {
     private final double sleepSeconds;
     private final RunControl ctl;
     private final Histogram histogram = new Histogram(3);
-    /** 측정 창 동안 끝낸 작업 수 — 0 이면 이 워커는 캐리어를 한 번도 못 받은 것(기아). */
+    /** 測定ウィンドウの間に終えた作業数 — 0 ならこのワーカーは一度もキャリアを得られなかった(飢餓)。 */
     private long measuredOps;
 
-    // 작업마다 따로 — 경합 없음 (Mode 주석 참고)
+    // 作業ごとに別々 — 競合なし (Mode のコメント参照)
     private final Object monitor = new Object();
     private final ReentrantLock lock = new ReentrantLock();
 
@@ -50,7 +50,7 @@ final class Worker implements Runnable {
                     measuredOps++;
                 }
             } catch (SQLTransientConnectionException e) {
-                // Hikari connectionTimeout — H3 의 정체가 여기로 드러난다
+                // Hikari connectionTimeout — H3 の正体がここで現れる
                 if (ctl.measuring()) ctl.timeouts.increment();
             } catch (SQLException | RuntimeException e) {
                 if (ctl.measuring()) ctl.otherErrors.increment();

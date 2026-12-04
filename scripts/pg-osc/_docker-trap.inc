@@ -1,17 +1,17 @@
-# scripts/pg-osc 공용 — 중단(Ctrl-C) 시 Docker 리소스를 치우는 안전망.
+# scripts/pg-osc 共通 — 中断(Ctrl-C)時に Docker リソースを片付ける安全網。
 #
-# 왜 필요한가.
-#   이 디렉터리의 실험은 컨테이너 3개(primary·replica1·replica2)와 백그라운드
-#   쓰기 부하(sysbench 또는 커스텀 writer), 그리고 gh-ost 가 띄우는 소켓/스로틀
-#   파일을 남긴다. 10M 행 백필은 수 분~수십 분 걸리므로 **실제로 중간에 취소된다.**
-#   중단하면 컨테이너가 떠 있는 채로 남고, 다음 실행이 "이미 떠 있다"고 착각해
-#   옛 데이터 위에서 측정하거나 포트가 충돌해 에러 없이 다른 걸 잰다.
-#   _abort-trap.inc(§T-9)와 같은 사상 — **에러가 나지 않는 오염이 제일 나쁘다.**
+# なぜ必要か。
+#   このディレクトリの実験はコンテナ 3 個(primary・replica1・replica2)とバックグラウンドの
+#   書き込み負荷(sysbench またはカスタム writer)、そして gh-ost が作るソケット/スロットル
+#   ファイルを残す。10M 行のバックフィルは数分〜数十分かかるので**実際に途中でキャンセルされる。**
+#   中断するとコンテナが起動したまま残り、次の実行が「既に起動している」と勘違いして
+#   古いデータの上で測定したり、ポートが衝突してエラーなしに別のものを測ったりする。
+#   _abort-trap.inc(§T-9)と同じ考え方 — **エラーにならない汚染が最も悪い。**
 #
-# 이 파일을 쓰는 법.
-#   1. docker_exists() 등 헬퍼 정의 뒤, 본문 로직 전에 source 한다.
-#   2. 본문이 정상 종료하는 자리에서 LAB_DONE=1 을 둔다.
-#   3. KEEP=1 이면 중단 시에도 컨테이너를 남긴다(다음 실행에서 재사용).
+# このファイルの使い方。
+#   1. docker_exists() などのヘルパー定義の後、本体ロジックの前に source する。
+#   2. 本体が正常終了する箇所で LAB_DONE=1 を置く。
+#   3. KEEP=1 なら中断時にもコンテナを残す(次の実行で再利用)。
 
 LAB_DONE=0
 OSC_NET="${OSC_NET:-osc-net}"
@@ -22,14 +22,14 @@ osc_container_count() {
 }
 
 osc_cleanup() {
-  # ⚠️ `docker rm -f`(볼륨 옵션 없이)는 컨테이너만 지우고 데이터 디렉터리의
-  # 익명 볼륨은 그대로 남긴다 — 10M행 InnoDB 데이터(컨테이너당 수GB)가 매
-  # FORCE=1 재실행마다 쌓여 디스크를 다 먹는다(실측: 이 디렉터리를 반복
-  # 재구성하다 "No space left on device" 로 컨테이너 기동 자체가 실패했다 —
-  # 익명 볼륨 46개, 29GB 가 고아로 남아 있었다). `-v` 로 컨테이너와 함께 지운다.
+  # ⚠️ `docker rm -f`(ボリュームオプションなし)はコンテナだけを消し、データディレクトリの
+  # 匿名ボリュームはそのまま残す — 10M 行の InnoDB データ(コンテナあたり数 GB)が
+  # FORCE=1 の再実行のたびに溜まってディスクを食い尽くす(実測: このディレクトリを繰り返し
+  # 再構成していて "No space left on device" でコンテナ起動そのものが失敗した —
+  # 匿名ボリューム 46 個、29GB が孤児として残っていた)。`-v` でコンテナと一緒に消す。
   for c in $OSC_CONTAINERS; do docker rm -fv "$c" >/dev/null 2>&1; done
   docker network rm "$OSC_NET" >/dev/null 2>&1
-  # gh-ost 는 작업 중단 시 소켓·스로틀 플래그 파일을 치우지 않는다.
+  # gh-ost は作業中断時にソケット・スロットルのフラグファイルを片付けない。
   rm -f /tmp/gh-ost.*.sock /tmp/gh-ost.throttle 2>/dev/null
 }
 
@@ -39,14 +39,14 @@ on_abort() {
   [ "${n:-0}" = "0" ] && return 0
   echo
   if [ "${KEEP:-0}" = "1" ]; then
-    echo "  [중단] KEEP=1 이므로 컨테이너 ${n}개를 남긴다 — 다음 실행이 재사용한다."
-    echo "         완전히 치우려면: ./scripts/pg-osc/teardown.sh"
+    echo "  [中断] KEEP=1 なのでコンテナ ${n} 個を残す — 次回の実行が再利用する。"
+         完全に片付けるには: ./scripts/pg-osc/teardown.sh
     return 0
   fi
-  echo "  [중단] Docker 리소스부터 치운다 — 남기면 다음 실행이 옛 데이터 위에서 재거나"
-  echo "         포트/컨테이너 이름 충돌로 에러 없이 다른 걸 잰다."
+  echo "  [中断] まず Docker リソースを片付ける — 残すと次の実行が古いデータの上で測ったり"
+  echo "         ポート/コンテナ名の衝突でエラーなしに別のものを測ったりする。"
   osc_cleanup
-  echo "         남은 osc-* 컨테이너: $(osc_container_count)   (0 이어야 한다)"
+  echo "         残っている osc-* コンテナ: $(osc_container_count)   (0 であるべき)"
 }
 
 trap on_abort EXIT INT TERM

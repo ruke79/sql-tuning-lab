@@ -1,4 +1,4 @@
-# scripts/pg-index 공용 — 중단(Ctrl-C) 시 Docker 리소스를 치우는 안전망.
+# scripts/pg-index 共通 — 中断(Ctrl-C)時に Docker リソースを片付ける安全網。
 LAB_DONE=0
 IDX_CONTAINERS="idx-pg"
 
@@ -16,10 +16,10 @@ on_abort() {
   [ "${n:-0}" = "0" ] && return 0
   echo
   if [ "${KEEP:-0}" = "1" ]; then
-    echo "  [중단] KEEP=1 이므로 컨테이너를 남긴다."
+    echo "  [中断] KEEP=1 なのでコンテナを残す。"
     return 0
   fi
-  echo "  [중단] Docker 리소스부터 치운다."
+  echo "  [中断] まず Docker リソースを片付ける。"
   idx_cleanup
 }
 

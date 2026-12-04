@@ -8,7 +8,7 @@ clickhouse:
     username: tuner
     password: tuner
 
-# GH Archive 다운로드 원본
+# GH Archive ダウンロード元
 gharchive:
   base-url: https://data.gharchive.org
 

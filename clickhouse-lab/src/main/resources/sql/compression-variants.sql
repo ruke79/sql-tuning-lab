@@ -1,5 +1,5 @@
--- 컬럼 압축 코덱 비교 실험 (LZ4 vs ZSTD)
--- 적재 후 compare-compression 명령으로 system.columns 의 압축률을 비교한다.
+-- カラム圧縮コーデックの比較実験 (LZ4 vs ZSTD)
+-- ロード後、compare-compression コマンドで system.columns の圧縮率を比較する。
 
 DROP TABLE IF EXISTS gharchive.github_events_lz4;
 DROP TABLE IF EXISTS gharchive.github_events_zstd;

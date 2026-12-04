@@ -1,5 +1,5 @@
--- pgbench (TPC-B 계열) 은행 거래 스키마 - 공식 pgbench -i 와 동일한 구조
--- fillfactor로 HOT(Heap Only Tuple) 업데이트 여지를 확보하는 것까지 동일하게 재현
+-- pgbench (TPC-B 系) 銀行取引スキーマ - 公式 pgbench -i と同じ構造
+-- fillfactor で HOT(Heap Only Tuple) 更新の余地を確保するところまで同じく再現
 
 DROP TABLE IF EXISTS pgbench_history;
 DROP TABLE IF EXISTS pgbench_accounts;

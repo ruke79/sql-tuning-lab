@@ -8,7 +8,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
-/** 클래스패스의 .sql 스크립트를 세미콜론 단위로 실행한다. */
+/** クラスパスの .sql スクリプトをセミコロン単位で実行する。 */
 public class SqlScriptRunner {
 
     private static final Logger log = LoggerFactory.getLogger(SqlScriptRunner.class);
@@ -35,10 +35,10 @@ public class SqlScriptRunner {
     }
 
     /**
-     * 세미콜론으로 나누되 <b>달러 인용 블록({@code $$ ... $$}) 안의 세미콜론은 건너뛴다.</b>
-     * 단순히 {@code split(";")} 하면 PostgreSQL 의 {@code DO $$ ... END $$} 가 조각나서
-     * 문법 오류가 난다. 인덱스 스크립트가 "이미 있으면 건너뛴다"를 DO 블록으로 표현하므로
-     * 이 처리가 필요하다.
+     * セミコロンで分割するが、<b>ドル引用ブロック({@code $$ ... $$}) 内のセミコロンは飛ばす。</b>
+     * 単純に {@code split(";")} すると PostgreSQL の {@code DO $$ ... END $$} が細切れになって
+     * 構文エラーになる。インデックススクリプトが「すでにあればスキップする」を DO ブロックで表現しているので
+     * この処理が必要である。
      */
     static java.util.List<String> split(String script) {
         java.util.List<String> out = new java.util.ArrayList<>();

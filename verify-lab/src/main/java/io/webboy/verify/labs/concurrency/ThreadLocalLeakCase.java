@@ -23,12 +23,12 @@ public class ThreadLocalLeakCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "스레드 풀 환경에서 ThreadLocal 을 쓸 때 주의할 점은 무엇입니까?";
+        return "スレッドプール環境で ThreadLocal を使うときの注意点は何ですか？";
     }
 
     @Override
     public String claim() {
-        return "풀 스레드는 재사용되므로 remove() 하지 않으면 이전 요청의 값이 다음 작업에 그대로 보인다";
+        return "プールのスレッドは再利用されるので、remove() しないと前のリクエストの値が次の処理にそのまま見える";
     }
 
     @Override
@@ -54,17 +54,17 @@ public class ThreadLocalLeakCase extends VerificationCase {
 
             String afterRemove = pool.submit(context::get).get(5, TimeUnit.SECONDS);
 
-            evidence.fact("1번 작업 스레드", firstThread);
-            evidence.fact("2번 작업 스레드", secondThread);
-            evidence.fact("2번 작업이 본 ThreadLocal 값", String.valueOf(leaked));
-            evidence.fact("remove() 이후 다음 작업이 본 값", String.valueOf(afterRemove));
+            evidence.fact("処理 1 のスレッド", firstThread);
+            evidence.fact("処理 2 のスレッド", secondThread);
+            evidence.fact("処理 2 が見た ThreadLocal 値", String.valueOf(leaked));
+            evidence.fact("remove() 後に次の処理が見た値", String.valueOf(afterRemove));
 
-            evidence.expectEquals("동일 스레드가 재사용된다", firstThread, secondThread);
-            evidence.expectEquals("이전 작업의 값이 그대로 보인다(누수)", "request-1-user", leaked);
-            evidence.expect("try/finally 로 remove() 하면 값이 남지 않는다", afterRemove == null);
+            evidence.expectEquals("同じスレッドが再利用される", firstThread, secondThread);
+            evidence.expectEquals("前の処理の値がそのまま見える(リーク)", "request-1-user", leaked);
+            evidence.expect("try/finally で remove() すれば値は残らない", afterRemove == null);
 
-            evidence.note("웹 서버(Tomcat)의 요청 처리 스레드도 같은 구조다 — 사용자 A 의 컨텍스트가 사용자 B 에게 보이는 보안 사고로 이어진다.");
-            evidence.note("ThreadLocalMap 의 key 는 WeakReference 지만 value 는 강한 참조라, 스레드가 살아 있는 동안 값이 회수되지 않는다.");
+            evidence.note("Web サーバ(Tomcat)のリクエスト処理スレッドも同じ構造だ — ユーザー A のコンテキストがユーザー B に見えるセキュリティ事故につながる。");
+            evidence.note("ThreadLocalMap の key は WeakReference だが value は強参照なので、スレッドが生きている間は値が回収されない。");
         } finally {
             pool.shutdownNow();
         }

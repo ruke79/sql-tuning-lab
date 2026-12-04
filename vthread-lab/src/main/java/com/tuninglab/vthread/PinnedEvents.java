@@ -14,15 +14,15 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * JFR jdk.VirtualThreadPinned 를 측정 창 동안만 기록해 센다 (JDK 21·25 공통 수단).
+ * JFR jdk.VirtualThreadPinned を測定ウィンドウの間だけ記録して数える (JDK 21・25 共通の手段)。
  *
- * <p>임계값을 0 으로 둔다 — 기본 20 ms 면 pg_sleep(10 ms) 동안의 pin 을 전부 놓친다.
- * JDK 25 에는 -Djdk.tracePinnedThreads 가 없으므로 JFR 만 두 버전에서 같은 잣대다.
+ * <p>閾値を 0 にする — デフォルトの 20 ms では pg_sleep(10 ms) の間の pin をすべて取り逃す。
+ * JDK 25 には -Djdk.tracePinnedThreads がないので、2つのバージョンで同じ物差しになるのは JFR だけである。
  *
- * <p>처음에는 RecordingStream 으로 실시간 집계했는데, 같은 run 을 JFR 파일로 받아 비교해 보니
- * 2,720건 중 41건만 들어왔다(비동기 전달 누락). 그래서 창에 맞춰 Recording 을 start/stop 하고
- * 파일로 덤프한 뒤 다시 읽는다 — stop 이 스레드별 버퍼까지 flush 하므로 누락이 없다.
- * 파일은 남겨 둔다: {@code jfr print --events jdk.VirtualThreadPinned <file>}.
+ * <p>当初は RecordingStream でリアルタイム集計していたが、同じ run を JFR ファイルで受けて比較すると
+ * 2,720件中 41件しか入っていなかった(非同期配信の取りこぼし)。そこでウィンドウに合わせて Recording を start/stop し
+ * ファイルにダンプしてから読み直す — stop がスレッドごとのバッファまで flush するので取りこぼしがない。
+ * ファイルは残しておく: {@code jfr print --events jdk.VirtualThreadPinned <file>}.
  */
 final class PinnedEvents implements AutoCloseable {
 
@@ -57,7 +57,7 @@ final class PinnedEvents implements AutoCloseable {
         }
     }
 
-    /** 가장 안쪽의 JDK 바깥 프레임 = 어느 코드가 pin 상태로 블로킹했나 (앱 / 드라이버 / 풀). */
+    /** 最も内側の JDK 外フレーム = どのコードが pin 状態でブロックしたか (アプリ / ドライバ / プール)。 */
     private static String site(RecordedEvent e) {
         if (e.getStackTrace() == null) return "(no-stack)";
         for (RecordedFrame f : e.getStackTrace().getFrames()) {
@@ -76,7 +76,7 @@ final class PinnedEvents implements AutoCloseable {
         return count == 0 ? 0 : totalNanos / 1e6 / count;
     }
 
-    /** "site:count|site:count" 상위 3개. */
+    /** "site:count|site:count" 上位 3件。 */
     String topSites() {
         return bySite.entrySet().stream()
                 .sorted((a, b) -> Long.compare(b.getValue(), a.getValue()))

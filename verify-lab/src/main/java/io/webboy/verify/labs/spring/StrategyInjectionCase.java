@@ -25,38 +25,38 @@ public class StrategyInjectionCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "Strategy 패턴을 쓸 때 전략 선택 로직은 어디에 둡니까?";
+        return "Strategy パターンを使うとき、戦略の選択ロジックはどこに置きますか？";
     }
 
     @Override
     public String claim() {
-        return "Map<빈이름, Strategy> 자동 주입으로 런타임 해결하면 호출부에 if-else 분기가 남지 않고, 새 전략은 @Component 하나로 등록된다";
+        return "Map<Bean名, Strategy> の自動注入で実行時に解決すれば呼び出し側に if-else 分岐が残らず、新しい戦略は @Component 一つで登録される";
     }
 
     @Override
     protected void verify(Evidence evidence) {
-        evidence.fact("주입된 전략 키", router.supportedTypes());
-        evidence.fact("CREDIT_CARD 결과", router.pay("CREDIT_CARD", 1000));
-        evidence.fact("PAYPAY 결과", router.pay("PAYPAY", 2000));
-        evidence.fact("나중에 추가된 BANK_TRANSFER 결과", router.pay("BANK_TRANSFER", 3000));
+        evidence.fact("注入された戦略キー", router.supportedTypes());
+        evidence.fact("CREDIT_CARD の結果", router.pay("CREDIT_CARD", 1000));
+        evidence.fact("PAYPAY の結果", router.pay("PAYPAY", 2000));
+        evidence.fact("後から追加された BANK_TRANSFER の結果", router.pay("BANK_TRANSFER", 3000));
 
-        evidence.expect("등록된 모든 전략이 자동 주입된다",
+        evidence.expect("登録されたすべての戦略が自動注入される",
                 router.supportedTypes().containsAll(java.util.List.of("CREDIT_CARD", "PAYPAY", "BANK_TRANSFER")));
-        evidence.expectEquals("빈 이름을 키로 런타임 해결된다", "PAYPAY:2000", router.pay("PAYPAY", 2000));
-        evidence.expectEquals("라우터 코드를 고치지 않아도 신규 수단이 동작한다",
+        evidence.expectEquals("Bean 名をキーに実行時に解決される", "PAYPAY:2000", router.pay("PAYPAY", 2000));
+        evidence.expectEquals("ルーターのコードを直さなくても新しい手段が動く",
                 "BANK_TRANSFER:3000", router.pay("BANK_TRANSFER", 3000));
 
         String unknown;
         try {
             router.pay("BITCOIN", 1);
-            unknown = "예외 없음";
+            unknown = "例外なし";
         } catch (IllegalArgumentException e) {
             unknown = "IllegalArgumentException";
         }
-        evidence.fact("미등록 수단 호출", unknown);
-        evidence.expectEquals("미등록 수단은 명시적으로 실패한다", "IllegalArgumentException", unknown);
+        evidence.fact("未登録の手段の呼び出し", unknown);
+        evidence.expectEquals("未登録の手段は明示的に失敗する", "IllegalArgumentException", unknown);
 
-        evidence.note("전략마다 전·후처리가 다르면 Strategy 단독으로는 부족하다 — Template Method 와 조합해 골격은 템플릿에 둔다.");
-        evidence.note("키를 빈 이름으로 쓰면 오타가 런타임 오류가 되므로, 운영에서는 enum + @Component 이름 규약을 함께 검증하는 편이 안전하다.");
+        evidence.note("戦略ごとに前処理・後処理が異なるなら Strategy 単独では足りない — Template Method と組み合わせ、骨格はテンプレートに置く。");
+        evidence.note("キーに Bean 名を使うとタイプミスが実行時エラーになるので、運用では enum + @Component の命名規約を併せて検証するほうが安全だ。");
     }
 }

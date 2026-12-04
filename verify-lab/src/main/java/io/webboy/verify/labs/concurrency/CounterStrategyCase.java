@@ -19,10 +19,10 @@ public class CounterStrategyCase extends VerificationCase {
     private static final int THREADS = 8;
     private static final int ITERATIONS = 200_000;
 
-    /** 측정 전에 한 번 돌려 JIT 컴파일과 LongAdder 의 셀 확장을 끝내 둔다. */
+    /** 測定前に一度回して JIT コンパイルと LongAdder のセル拡張を済ませておく。 */
     private static final int WARMUP_ITERATIONS = 20_000;
 
-    /** 장비가 바쁘면 한 번의 측정이 통째로 밀린다. 여러 번 재고 가장 빠른 값을 쓴다. */
+    /** マシンが忙しいと1回の測定が丸ごと遅れる。複数回測って最速値を使う。 */
     private static final int ROUNDS = 5;
 
     private long guarded;
@@ -39,12 +39,12 @@ public class CounterStrategyCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "카운터를 synchronized, AtomicLong, LongAdder 로 구현할 때의 차이는 무엇입니까?";
+        return "カウンタを synchronized、AtomicLong、LongAdder で実装したときの違いは何ですか？";
     }
 
     @Override
     public String claim() {
-        return "셋 다 정확하지만 경합이 심할수록 LongAdder 가 유리하다 — 셀 분산으로 CAS 재시도를 줄이기 때문이다";
+        return "3つとも正確だが、競合が激しいほど LongAdder が有利だ — セル分散で CAS の再試行を減らすからである";
     }
 
     @Override
@@ -73,40 +73,40 @@ public class CounterStrategyCase extends VerificationCase {
         Measurement adderRun = measured.get(2);
         long syncValue = guarded;
 
-        // 워밍업도 같은 카운터를 올린다(LongAdder 의 셀 확장은 인스턴스에 남아야 의미가 있으므로
-        // 워밍업용 인스턴스를 따로 쓸 수 없다). 그래서 기대 합계에 워밍업 몫을 함께 넣는다 —
-        // 여기를 빼먹어서 '측정은 고쳤는데 정확성 검증이 깨지는' 상태를 한 번 만들었다.
+        // ウォームアップも同じカウンタを増やす(LongAdder のセル拡張はインスタンスに残ってこそ意味があるので
+        // ウォームアップ用インスタンスを別に使えない)。そのため期待合計にウォームアップ分も含める —
+        // ここを入れ忘れて「測定は直したのに正確性の検証が壊れる」状態を一度作ってしまった。
         long expectedAfterRuns = (long) THREADS * (WARMUP_ITERATIONS + (long) ITERATIONS * ROUNDS);
 
-        evidence.fact("스레드 수 / 스레드당 증가", THREADS + " / " + ITERATIONS);
-        evidence.fact("측정 방식",
-                "워밍업 " + WARMUP_ITERATIONS + "회 후 세 방식을 번갈아 " + ROUNDS + "회 측정, 최소값 사용");
-        evidence.fact("기대 합계(워밍업 + 측정 " + ROUNDS + "회)", expectedAfterRuns);
-        evidence.fact("synchronized 결과 / 최소 소요(ms)", syncValue + " / " + sync.best());
-        evidence.fact("AtomicLong 결과 / 최소 소요(ms)", atomic.get() + " / " + atomicRun.best());
-        evidence.fact("LongAdder 결과 / 최소 소요(ms)", adder.sum() + " / " + adderRun.best());
-        evidence.fact("측정 회차별 소요(ms) — sync / atomic / adder",
+        evidence.fact("スレッド数 / スレッドあたりの増分", THREADS + " / " + ITERATIONS);
+        evidence.fact("測定方式",
+                "ウォームアップ " + WARMUP_ITERATIONS + "回の後、3方式を交互に " + ROUNDS + "回測定し最小値を使用");
+        evidence.fact("期待合計(ウォームアップ + 測定 " + ROUNDS + "回)", expectedAfterRuns);
+        evidence.fact("synchronized 結果 / 最小所要(ms)", syncValue + " / " + sync.best());
+        evidence.fact("AtomicLong 結果 / 最小所要(ms)", atomic.get() + " / " + atomicRun.best());
+        evidence.fact("LongAdder 結果 / 最小所要(ms)", adder.sum() + " / " + adderRun.best());
+        evidence.fact("測定回ごとの所要(ms) — sync / atomic / adder",
                 sync.rounds() + " / " + atomicRun.rounds() + " / " + adderRun.rounds());
-        evidence.fact("LongAdder 가 AtomicLong 보다 빠른 배수",
-                adderRun.best() <= 0 ? "측정 불가" : String.format("%.1f배", (double) atomicRun.best() / adderRun.best()));
-        evidence.fact("가용 코어", Runtime.getRuntime().availableProcessors());
+        evidence.fact("LongAdder が AtomicLong より速い倍率",
+                adderRun.best() <= 0 ? "測定不能" : String.format("%.1f倍", (double) atomicRun.best() / adderRun.best()));
+        evidence.fact("利用可能コア数", Runtime.getRuntime().availableProcessors());
 
-        evidence.expectEquals("synchronized 는 정확하다", expectedAfterRuns, syncValue);
-        evidence.expectEquals("AtomicLong 은 정확하다", expectedAfterRuns, atomic.get());
-        evidence.expectEquals("LongAdder 는 정확하다", expectedAfterRuns, adder.sum());
-        evidence.expectFlaky("높은 경합에서 LongAdder 가 AtomicLong 보다 빠르다",
+        evidence.expectEquals("synchronized は正確である", expectedAfterRuns, syncValue);
+        evidence.expectEquals("AtomicLong は正確である", expectedAfterRuns, atomic.get());
+        evidence.expectEquals("LongAdder は正確である", expectedAfterRuns, adder.sum());
+        evidence.expectFlaky("高競合下では LongAdder が AtomicLong より速い",
                 adderRun.best() < atomicRun.best());
 
-        evidence.note("LongAdder 는 sum() 이 스냅샷이 아니다 — 정확한 순간값이 필요하면 AtomicLong 을 쓴다.");
-        evidence.note("이 측정은 JMH 가 아니라 벽시계 측정이라 절대값이 아니라 '자릿수'만 신뢰한다. 다만 두 가지는 반드시 챙겨야 한다 — **워밍업**(JIT 컴파일 전이면 세 방식이 다 인터프리터 속도라 차이가 뭉개지고, LongAdder 는 셀이 아직 확장되지 않아 AtomicLong 과 같아진다)과 **여러 번 재서 최소값 쓰기**(장비가 바쁘면 한 회차가 통째로 밀린다).");
-        evidence.note("이 랩이 실제로 겪은 일이다. 처음에는 워밍업 없이 한 번만 쟀고, 그때 이 항목이 9회 중 6회 INCONCLUSIVE 로 흔들렸다. 더 큰 원인은 따로 있었다 — 작업을 `Consumer<Integer>` 로 받아 **매 반복 오토박싱**이 일어났고(스레드당 20만 개), 그 할당 비용이 CAS 경합 차이를 통째로 덮었다. `Runnable` 로 바꾸자 LongAdder 가 한 자릿수 밀리초로 떨어졌다.");
-        evidence.note("한 가지 더 — 세 방식을 **번갈아** 재야 한다. 한 방식을 몰아서 다 재고 넘어가면 그 사이 부하가 바뀌었을 때 한쪽만 손해를 본다. 전건 실행에서 실제로 그렇게 뒤집혔다(AtomicLong 이 조용한 순간을 잡아 24ms, LongAdder 34ms). 이 랩은 회차마다 sync → atomic → adder 순으로 돌아가며 잰다.");
-        evidence.note("그래도 이 항목은 `expectFlaky` 로 남겨 둔다. 4코어 장비에서 다른 작업과 CPU 를 나눠 쓰면 LongAdder 의 셀 분산 이점이 줄어들어 실제로 뒤집힐 수 있다. 원고도 '경합이 심할수록 유리하다'고 조건부로 말하고 있고, 그 조건이 성립하지 않는 환경에서는 **INCONCLUSIVE 가 정직한 답**이다.");
-        evidence.note("측정 코드가 측정 대상을 가리는 전형적인 사례다. '벤치마크에서 차이가 안 보인다'면 대상보다 하네스를 먼저 의심해야 한다 — 박싱, 워밍업 부족, 죽은 코드 제거(JIT), 한 번만 재기가 단골이다.");
+        evidence.note("LongAdder の sum() はスナップショットではない — 正確な瞬間値が必要なら AtomicLong を使う。");
+        evidence.note("この測定は JMH ではなく壁時計による測定なので、絶対値ではなく「桁」だけを信頼する。ただし2点は必ず押さえる必要がある — **ウォームアップ**(JIT コンパイル前だと3方式ともインタプリタ速度なので差が潰れ、LongAdder はセルがまだ拡張されておらず AtomicLong と同じになる)と、**複数回測って最小値を使うこと**(マシンが忙しいと1回分が丸ごと遅れる)だ。");
+        evidence.note("これはこのラボが実際に経験したことだ。最初はウォームアップなしで1回だけ測り、そのときこの項目は9回中6回 INCONCLUSIVE で揺れた。より大きな原因は別にあった — 処理を `Consumer<Integer>` で受け取っていたため**毎回の反復でオートボクシング**が起き(スレッドあたり20万個)、その割り当てコストが CAS 競合の差を丸ごと覆い隠していた。`Runnable` に変えると LongAdder は1桁ミリ秒まで下がった。");
+        evidence.note("もう1点 — 3方式は**交互に**測る必要がある。1方式をまとめて測り切ってから次に移ると、その間に負荷が変わったとき片方だけが損をする。全件実行で実際にそうして逆転した(AtomicLong が静かな瞬間を捉えて 24ms、LongAdder 34ms)。このラボは回ごとに sync → atomic → adder の順で回して測る。");
+        evidence.note("それでもこの項目は `expectFlaky` として残しておく。4コアのマシンで他の処理と CPU を分け合うと LongAdder のセル分散の利点が減り、実際に逆転しうる。原稿も「競合が激しいほど有利」と条件付きで述べており、その条件が成り立たない環境では **INCONCLUSIVE が正直な答え**だ。");
+        evidence.note("測定コードが測定対象を覆い隠す典型例だ。「ベンチマークで差が見えない」なら対象よりハーネスを先に疑うべきだ — ボクシング、ウォームアップ不足、デッドコード除去(JIT)、1回だけの測定が常連である。");
     }
 
     /**
-     * @param rounds 회차별 소요(ms)
+     * @param rounds 回ごとの所要(ms)
      */
     private record Measurement(List<Long> rounds) {
         long best() {
@@ -115,12 +115,12 @@ public class CounterStrategyCase extends VerificationCase {
     }
 
     /**
-     * 워밍업 뒤 {@link #ROUNDS} 회 측정하되, <b>회차마다 세 방식을 번갈아</b> 잰다.
+     * ウォームアップ後に {@link #ROUNDS} 回測定するが、<b>回ごとに3方式を交互に</b>測る。
      *
-     * <p>한 방식을 몰아서 다 재고 다음으로 넘어가면, 그 사이 장비 부하가 바뀌었을 때
-     * <b>한쪽만 손해를 본다.</b> 실제로 전건 실행(케이스 87개가 먼저 돈 뒤)에서 그렇게 뒤집혔다 —
-     * AtomicLong 이 조용한 순간을 잡아 24ms, LongAdder 는 34ms 로 나왔다.
-     * 번갈아 재면 부하 변동이 세 방식에 고르게 걸린다.
+     * <p>1方式をまとめて測り切ってから次に移ると、その間にマシンの負荷が変わったとき
+     * <b>片方だけが損をする。</b>実際に全件実行(87個のケースが先に回った後)でそうして逆転した —
+     * AtomicLong が静かな瞬間を捉えて 24ms、LongAdder は 34ms になった。
+     * 交互に測れば負荷変動が3方式に均等にかかる。
      */
     private List<Measurement> measureInterleaved(List<Runnable> works) throws Exception {
         for (Runnable work : works) {
@@ -139,8 +139,8 @@ public class CounterStrategyCase extends VerificationCase {
     }
 
     /**
-     * 작업을 {@link Runnable} 로 받는 것이 중요하다. {@code Consumer<Integer>} 로 받으면
-     * 반복마다 오토박싱이 일어나 <b>할당 비용이 경합 차이를 덮어 버린다</b>.
+     * 処理を {@link Runnable} で受け取ることが重要だ。{@code Consumer<Integer>} で受け取ると
+     * 反復ごとにオートボクシングが起き、<b>割り当てコストが競合の差を覆い隠してしまう</b>。
      */
     private long race(Runnable work, int iterations) throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(THREADS);

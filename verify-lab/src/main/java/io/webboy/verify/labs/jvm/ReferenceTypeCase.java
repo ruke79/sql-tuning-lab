@@ -23,12 +23,12 @@ public class ReferenceTypeCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "Strong / Soft / Weak 참조의 차이는 무엇이고 캐시 구현에 어떻게 쓰입니까?";
+        return "Strong / Soft / Weak 参照の違いは何で、キャッシュ実装にどう使われますか？";
     }
 
     @Override
     public String claim() {
-        return "Weak 는 GC 가 돌면 바로 회수되고, Soft 는 메모리가 부족할 때까지 살아남는다";
+        return "Weak は GC が走るとすぐ回収され、Soft はメモリが不足するまで生き残る";
     }
 
     @Override
@@ -56,20 +56,20 @@ public class ReferenceTypeCase extends VerificationCase {
         Thread.sleep(200);
         Object enqueued = queue.poll();
 
-        evidence.fact("GC 후 WeakReference.get()", weak.get() == null ? "null (회수됨)" : "살아 있음");
-        evidence.fact("GC 후 SoftReference.get()", soft.get() == null ? "null (회수됨)" : "살아 있음");
-        evidence.fact("강한 참조가 남아 있는 WeakReference.get()",
-                weakButStronglyHeld.get() == null ? "null" : "살아 있음");
-        evidence.fact("ReferenceQueue 에 등록됨", enqueued != null);
-        evidence.fact("최대 힙(MB)", Runtime.getRuntime().maxMemory() / (1024 * 1024));
+        evidence.fact("GC 後の WeakReference.get()", weak.get() == null ? "null (回収済み)" : "生存");
+        evidence.fact("GC 後の SoftReference.get()", soft.get() == null ? "null (回収済み)" : "生存");
+        evidence.fact("強参照が残っている WeakReference.get()",
+                weakButStronglyHeld.get() == null ? "null" : "生存");
+        evidence.fact("ReferenceQueue に登録済み", enqueued != null);
+        evidence.fact("最大ヒープ(MB)", Runtime.getRuntime().maxMemory() / (1024 * 1024));
 
-        evidence.expect("강한 참조가 있으면 Weak 대상도 회수되지 않는다", weakButStronglyHeld.get() != null);
-        evidence.expectFlaky("GC 가 돌면 Weak 대상은 회수된다", weak.get() == null);
-        evidence.expectFlaky("메모리에 여유가 있으면 Soft 대상은 살아남는다", soft.get() != null);
+        evidence.expect("強参照があれば Weak の対象も回収されない", weakButStronglyHeld.get() != null);
+        evidence.expectFlaky("GC が走ると Weak の対象は回収される", weak.get() == null);
+        evidence.expectFlaky("メモリに余裕があれば Soft の対象は生き残る", soft.get() != null);
 
-        evidence.note("System.gc() 는 요청일 뿐 보증이 아니다 — 이 케이스가 nondeterministic 인 이유다.");
-        evidence.note("WeakHashMap 은 키가 Weak, 값은 Strong 이라 값이 키를 참조하면 절대 회수되지 않는다.");
-        evidence.note("Soft 참조 캐시는 GC 압력을 늦게 해소해 오히려 GC 시간을 늘릴 수 있어, 실무에서는 Caffeine 같은 크기 기반 캐시를 선호한다.");
-        evidence.note("강한 참조 확인용 더미 길이: " + strongTarget.length);
+        evidence.note("System.gc() は要求にすぎず保証ではない — このケースが nondeterministic である理由だ。");
+        evidence.note("WeakHashMap はキーが Weak、値が Strong なので、値がキーを参照していると決して回収されない。");
+        evidence.note("Soft 参照キャッシュは GC 圧力の解消が遅れ、かえって GC 時間を増やしうるので、実務では Caffeine のようなサイズベースのキャッシュが好まれる。");
+        evidence.note("強参照確認用ダミーの長さ: " + strongTarget.length);
     }
 }

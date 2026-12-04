@@ -4,7 +4,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.List;
 
-/** DBMS별 실행계획을 수집한다. */
+/** DBMS ごとの実行計画を収集する。 */
 public class ExplainService {
 
     private final JdbcTemplate jdbc;
@@ -15,7 +15,7 @@ public class ExplainService {
         this.dialect = dialect;
     }
 
-    /** 실행 없이 추정 계획만 조회 */
+    /** 実行せずに推定計画だけを照会 */
     public String plan(String sql) {
         return switch (dialect) {
             case POSTGRES -> collect("EXPLAIN " + sql);
@@ -24,7 +24,7 @@ public class ExplainService {
         };
     }
 
-    /** 실제 실행 후 계획 + 실측 비용 조회 (ClickHouse는 PIPELINE으로 대체) */
+    /** 実際に実行した後の計画 + 実測コストを照会 (ClickHouse は PIPELINE で代替) */
     public String analyze(String sql) {
         return switch (dialect) {
             case POSTGRES -> collect("EXPLAIN (ANALYZE, BUFFERS) " + sql);

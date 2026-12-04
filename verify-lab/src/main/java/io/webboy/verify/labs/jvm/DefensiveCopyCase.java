@@ -7,15 +7,15 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Q93 — "불변으로 만든다"와 "방어적 복사를 한다"는 세트다. */
+/** Q93 — 「不変にする」と「防御的コピーをする」はセットである。 */
 @Component
 public class DefensiveCopyCase extends VerificationCase {
 
-    /** record 지만 가변 컬렉션을 그대로 들고 있어 불변이 아니다. */
+    /** record だが可変コレクションをそのまま持っているので不変ではない。 */
     public record LeakyOrder(String id, List<String> items) {
     }
 
-    /** 컴팩트 생성자에서 불변 복사본을 만든다. */
+    /** コンパクトコンストラクタで不変のコピーを作る。 */
     public record SafeOrder(String id, List<String> items) {
         public SafeOrder {
             items = List.copyOf(items);
@@ -34,12 +34,12 @@ public class DefensiveCopyCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "record 를 쓰면 자동으로 불변 객체가 됩니까?";
+        return "record を使えば自動的に不変オブジェクトになりますか?";
     }
 
     @Override
     public String claim() {
-        return "record 는 필드 재할당만 막을 뿐이다. 가변 컬렉션을 그대로 담으면 외부 참조로 내용이 바뀌어 불변성이 깨진다";
+        return "record はフィールドの再代入を防ぐだけだ。可変コレクションをそのまま保持すると、外部の参照から内容が変わって不変性が崩れる";
     }
 
     @Override
@@ -52,26 +52,26 @@ public class DefensiveCopyCase extends VerificationCase {
         int leakyBefore = leaky.items().size();
         int safeBefore = safe.items().size();
 
-        source.add("injected-by-caller");   // 생성 이후 호출자가 원본을 수정
+        source.add("injected-by-caller");   // 生成後に呼び出し側が元のリストを変更
 
         String mutationOutcome;
         try {
             safe.items().add("hacked");
-            mutationOutcome = "수정 성공(불변 아님)";
+            mutationOutcome = "変更成功(不変ではない)";
         } catch (UnsupportedOperationException e) {
             mutationOutcome = "UnsupportedOperationException";
         }
 
-        evidence.fact("생성 시점 항목 수 (leaky / safe)", leakyBefore + " / " + safeBefore);
-        evidence.fact("호출자가 원본 리스트 수정 후 leaky 항목 수", leaky.items().size());
-        evidence.fact("호출자가 원본 리스트 수정 후 safe 항목 수", safe.items().size());
-        evidence.fact("safe.items() 직접 수정 시도", mutationOutcome);
+        evidence.fact("生成時点の要素数 (leaky / safe)", leakyBefore + " / " + safeBefore);
+        evidence.fact("呼び出し側が元のリストを変更した後の leaky の要素数", leaky.items().size());
+        evidence.fact("呼び出し側が元のリストを変更した後の safe の要素数", safe.items().size());
+        evidence.fact("safe.items() の直接変更を試行", mutationOutcome);
 
-        evidence.expectEquals("방어적 복사 없는 record 는 외부에서 내용이 바뀐다", 3, leaky.items().size());
-        evidence.expectEquals("List.copyOf 로 복사하면 영향받지 않는다", 2, safe.items().size());
-        evidence.expectEquals("복사본은 수정 자체가 불가능하다", "UnsupportedOperationException", mutationOutcome);
+        evidence.expectEquals("防御的コピーのない record は外部から内容が変わる", 3, leaky.items().size());
+        evidence.expectEquals("List.copyOf でコピーすれば影響を受けない", 2, safe.items().size());
+        evidence.expectEquals("コピーは変更そのものが不可能である", "UnsupportedOperationException", mutationOutcome);
 
-        evidence.note("getter 로 내부 컬렉션을 그대로 반환하는 것도 같은 구멍이다 — 반환 시에도 불변 뷰를 준다.");
-        evidence.note("'값'을 나타내는 객체는 불변으로, 상태를 가진 '엔티티'는 가변으로 다루는 구분이 실무 기준이다.");
+        evidence.note("getter で内部コレクションをそのまま返すのも同じ穴だ — 返すときも不変ビューを渡す。");
+        evidence.note("「値」を表すオブジェクトは不変、状態を持つ「エンティティ」は可変として扱う、という区別が実務の基準である。");
     }
 }

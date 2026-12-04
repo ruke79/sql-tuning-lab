@@ -1,6 +1,6 @@
--- Primary Key(ORDER BY) 정렬 비교 실험용 변형 테이블
--- created_at 선두: 시간 범위 쿼리에 유리 / event_type+repo 필터에 불리
--- 적재:  INSERT INTO gharchive.github_events_by_time SELECT * FROM gharchive.github_events
+-- Primary Key(ORDER BY) の並び順比較実験用の変形テーブル
+-- created_at 先頭: 時間範囲クエリに有利 / event_type+repo フィルタに不利
+-- ロード:  INSERT INTO gharchive.github_events_by_time SELECT * FROM gharchive.github_events
 
 DROP TABLE IF EXISTS gharchive.github_events_by_time;
 

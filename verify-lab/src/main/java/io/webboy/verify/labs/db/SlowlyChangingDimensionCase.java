@@ -6,10 +6,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * Q1 — 분석용 데이터 모델에서 "구매 시점의 값"을 지키는 방법.
+ * Q1 — 分析用データモデルで「購入時点の値」を守る方法。
  *
- * <p>디멘션을 덮어쓰면(Type 1) 과거 매출이 <b>현재 가격</b>으로 계산되어 왜곡된다.
- * 이력을 남기면(Type 2) 그 시점의 값으로 집계된다. 가격을 올린 뒤 같은 과거 구간을 집계해 비교한다.
+ * <p>ディメンションを上書きすると(Type 1)、過去の売上が<b>現在の価格</b>で計算されて歪む。
+ * 履歴を残せば(Type 2)その時点の値で集計される。価格を上げた後、同じ過去区間を集計して比較する。
  */
 @Component
 public class SlowlyChangingDimensionCase extends VerificationCase {
@@ -32,12 +32,12 @@ public class SlowlyChangingDimensionCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "대규모 EC 구매 데이터를 분석하려면 데이터 모델을 어떻게 설계합니까?";
+        return "大規模 EC の購買データを分析するには、データモデルをどう設計しますか?";
     }
 
     @Override
     public String claim() {
-        return "상품 가격이나 고객 등급처럼 시간에 따라 변하는 디멘션을 덮어쓰면 과거 매출이 현재 값으로 다시 계산되어 왜곡된다. SCD Type 2 로 이력을 남기면 '구매한 시점의 값'으로 집계된다";
+        return "商品価格や顧客ランクのように時間とともに変わるディメンションを上書きすると、過去の売上が現在の値で再計算されて歪む。SCD Type 2 で履歴を残せば「購入した時点の値」で集計される";
     }
 
     @Override
@@ -46,7 +46,7 @@ public class SlowlyChangingDimensionCase extends VerificationCase {
 
         long beforeChange = revenueType1();
 
-        // 상품 가격을 1000 → 2000 으로 인상한다 (과거 주문은 1000 에 팔렸다)
+        // 商品価格を 1000 → 2000 に値上げする(過去の注文は 1000 で売れた)
         jdbc.update("UPDATE dim_product_type1 SET price = 2000 WHERE product_id = 1");
         jdbc.update("UPDATE dim_product_type2 SET valid_to = DATE '2025-06-01' WHERE product_id = 1 AND valid_to IS NULL");
         jdbc.update("INSERT INTO dim_product_type2 (product_id, price, valid_from, valid_to) VALUES (1, 2000, DATE '2025-06-01', NULL)");
@@ -55,24 +55,24 @@ public class SlowlyChangingDimensionCase extends VerificationCase {
         long type2After = revenueType2();
         long actualPaid = jdbc.queryForObject("SELECT sum(quantity * unit_price) FROM fact_order", Long.class);
 
-        evidence.fact("과거 주문", "2025-01-15 에 개당 1000 으로 3개 (실제 결제액 3000)");
-        evidence.fact("가격 인상", "2025-06-01 부터 2000");
-        evidence.fact("가격 인상 전 Type 1 집계", beforeChange);
-        evidence.fact("가격 인상 후 Type 1 집계 (덮어쓰기)", type1After);
-        evidence.fact("가격 인상 후 Type 2 집계 (이력 유지)", type2After);
-        evidence.fact("팩트 테이블에 박제된 실제 결제액", actualPaid);
+        evidence.fact("過去の注文", "2025-01-15 に単価 1000 で 3 個(実際の支払額 3000)");
+        evidence.fact("値上げ", "2025-06-01 から 2000");
+        evidence.fact("値上げ前の Type 1 集計", beforeChange);
+        evidence.fact("値上げ後の Type 1 集計(上書き)", type1After);
+        evidence.fact("値上げ後の Type 2 集計(履歴保持)", type2After);
+        evidence.fact("ファクトテーブルに刻まれた実際の支払額", actualPaid);
 
-        evidence.expectEquals("Type 1 은 과거 매출이 현재 가격으로 다시 계산된다", 6000L, type1After);
-        evidence.expectEquals("Type 2 는 구매 시점 가격으로 집계된다", 3000L, type2After);
-        evidence.expectEquals("Type 2 집계는 실제 결제액과 일치한다", actualPaid, type2After);
-        evidence.expect("가격 변경 전후로 Type 1 의 과거 집계가 달라진다", beforeChange != type1After);
+        evidence.expectEquals("Type 1 では過去の売上が現在の価格で再計算される", 6000L, type1After);
+        evidence.expectEquals("Type 2 は購入時点の価格で集計される", 3000L, type2After);
+        evidence.expectEquals("Type 2 の集計は実際の支払額と一致する", actualPaid, type2After);
+        evidence.expect("価格変更の前後で Type 1 の過去集計が変わる", beforeChange != type1After);
 
         cleanUp();
 
-        evidence.note("가장 확실한 방어는 팩트 테이블에 '그때의 값'을 함께 박제하는 것이다(unit_price). 디멘션 조인 없이도 과거가 고정된다 — 이 케이스에서 Type 2 집계와 실제 결제액이 일치하는 이유다.");
-        evidence.note("그래도 SCD Type 2 가 필요한 이유는 가격 외의 속성(고객 등급·카테고리·담당 조직) 때문이다. '그때 이 고객은 골드였는가'를 물으려면 이력이 있어야 한다.");
-        evidence.note("Type 2 는 행이 늘어난다. valid_from/valid_to 범위 조인이 필수라 (product_id, valid_from) 복합 인덱스가 사실상 강제된다(DB-14).");
-        evidence.note("OLTP 를 직접 분석 쿼리로 때리지 않는 것이 전제다. CDC(DB-10)로 분석계에 흘려보내는 구성이 Q1 답변의 앞부분이다.");
+        evidence.note("最も確実な防御は、ファクトテーブルに「当時の値」を一緒に刻んでおくことだ(unit_price)。ディメンションを結合しなくても過去が固定される — このケースで Type 2 の集計と実際の支払額が一致する理由である。");
+        evidence.note("それでも SCD Type 2 が必要なのは、価格以外の属性(顧客ランク・カテゴリ・担当組織)のためだ。「当時この顧客はゴールドだったか」を問うには履歴が必要である。");
+        evidence.note("Type 2 は行が増える。valid_from/valid_to の範囲結合が必須なので、(product_id, valid_from) の複合インデックスが事実上必須になる(DB-14)。");
+        evidence.note("OLTP に直接分析クエリを投げないことが前提だ。CDC(DB-10)で分析系に流す構成が Q1 の回答の前半である。");
     }
 
     private long revenueType1() {

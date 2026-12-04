@@ -12,7 +12,7 @@ public interface NoteRepository extends JpaRepository<Note, Long> {
 
     long countByText(String text);
 
-    /** JPA-07: SELECT ... FOR UPDATE 로 행을 선점한다. */
+    /** JPA-07: SELECT ... FOR UPDATE で行を先に確保する。 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select n from Note n where n.id = :id")
     Optional<Note> findByIdForUpdate(@Param("id") Long id);

@@ -25,11 +25,11 @@ import java.time.OffsetDateTime;
 import java.util.zip.GZIPInputStream;
 
 /**
- * GH Archive(https://data.gharchive.org) 시간별 이벤트 파일을 다운로드하여
- * ClickHouse에 스트리밍 적재한다.
+ * GH Archive(https://data.gharchive.org) の時間別イベントファイルをダウンロードし
+ * ClickHouse にストリーミングでロードする。
  *
- * 파일 하나(1시간) ≈ 10~20만 이벤트. 1억 건 ≈ 약 30일치(720시간).
- * 30억 건+ 전체 이력은 ClickHouse 공식 github_events 데이터셋(s3) 참고 (README).
+ * ファイル 1つ(1時間) ≈ 10~20万イベント。1億件 ≈ 約 30日分(720時間)。
+ * 30億件+ の全履歴は ClickHouse 公式 github_events データセット(s3) を参照 (README)。
  */
 public class GhArchiveLoader {
 
@@ -54,7 +54,7 @@ public class GhArchiveLoader {
         this.baseUrl = baseUrl;
     }
 
-    /** from(포함) ~ to(포함) 날짜의 hourFrom~hourTo 시간대 파일들을 적재 */
+    /** from(含む) ~ to(含む) の日付の hourFrom~hourTo 時間帯のファイルをロード */
     public void load(LocalDate from, LocalDate to, int hourFrom, int hourTo, int batchSize)
             throws Exception {
         long total = 0;

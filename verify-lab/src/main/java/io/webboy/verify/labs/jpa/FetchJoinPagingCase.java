@@ -15,17 +15,17 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Q99 — 1:N 컬렉션에 fetch join 을 걸고 페이징하면 어떻게 자르는가. <b>답이 Hibernate 버전에 따라 다르다.</b>
+ * Q99 — 1:N コレクションに fetch join をかけてページングするとどう切り出すか。<b>答えは Hibernate のバージョンによって異なる。</b>
  *
  * <ul>
- *   <li>Hibernate 6 (Spring Boot 3.3 · 6.5.x 에서 실측): SQL 에 limit 이 없다. 전건을 읽고 메모리에서
- *       자른다(HHH90003004 경고). 대량 데이터면 OOM.</li>
- *   <li>Hibernate 7 (Spring Boot 4.2 · 7.4.x 에서 실측): 루트 엔티티만 서브쿼리에서
- *       {@code offset/fetch first} 로 자르고, 바깥에서 컬렉션을 조인한다. 컬렉션은 잘리지 않는다.</li>
+ *   <li>Hibernate 6 (Spring Boot 3.3 · 6.5.x で実測): SQL に limit がない。全件を読んでメモリ上で
+ *       切り出す(HHH90003004 警告)。大量データなら OOM。</li>
+ *   <li>Hibernate 7 (Spring Boot 4.2 · 7.4.x で実測): ルートエンティティだけをサブクエリで
+ *       {@code offset/fetch first} で切り出し、外側でコレクションを結合する。コレクションは切られない。</li>
  * </ul>
  *
- * 원래 명제는 6 기준으로만 적혀 있어서, Boot 4.2 로 올린 뒤 REFUTED 가 됐다
- * (docs/experiments.md X-4). 그래서 기대값을 실행 중인 Hibernate 메이저 버전에 따라 고른다.
+ * 元の命題は 6 基準でしか書かれていなかったので、Boot 4.2 に上げた後 REFUTED になった
+ * (docs/experiments.md X-4)。そこで期待値を実行中の Hibernate メジャーバージョンに応じて選ぶ。
  */
 @Component
 public class FetchJoinPagingCase extends VerificationCase {
@@ -55,13 +55,13 @@ public class FetchJoinPagingCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "1대다 컬렉션에 fetch join 을 쓰면서 페이징하면 어떤 일이 일어납니까?";
+        return "1対多コレクションに fetch join を使いながらページングすると何が起きますか？";
     }
 
     @Override
     public String claim() {
-        return "Hibernate 6 까지는 컬렉션 fetch join + 페이징에 SQL limit 이 없어 전건을 메모리에서 자른다(OOM 위험). "
-                + "Hibernate 7 부터는 루트 엔티티를 서브쿼리에서 잘라 DB 가 페이징하고, 컬렉션은 온전히 채운다";
+        return "Hibernate 6 まではコレクション fetch join + ページングに SQL の limit がなく、全件をメモリ上で切り出す(OOM の危険)。"
+                + "Hibernate 7 からはルートエンティティをサブクエリで切り出して DB がページングし、コレクションは欠けなく埋める";
     }
 
     @Override
@@ -69,7 +69,7 @@ public class FetchJoinPagingCase extends VerificationCase {
         seed.ensureSeeded();
 
         String hibernateVersion = Version.getVersionString();
-        // 매니페스트가 없는 클래스패스(셰이딩/IDE)에서는 "[WORKING]" 같은 자리표시자가 온다 → -1
+        // マニフェストがないクラスパス(シェーディング/IDE)では "[WORKING]" のようなプレースホルダが来る → -1
         Matcher m = Pattern.compile("^(\\d+)\\.").matcher(hibernateVersion);
         int major = m.find() ? Integer.parseInt(m.group(1)) : -1;
 
@@ -79,7 +79,7 @@ public class FetchJoinPagingCase extends VerificationCase {
                     .setMaxResults(PAGE_SIZE)
                     .getResultList();
             page.addAll(r);
-            // 컬렉션이 잘리지 않았는가 — 트랜잭션 안에서 크기를 읽는다(이미 fetch 됐으므로 추가 SQL 없음)
+            // コレクションが切られていないか — トランザクション内でサイズを読む(fetch 済みなので追加 SQL なし)
             r.forEach(a -> a.getBooks().size());
         });
         List<Integer> booksPerAuthor = page.stream().map(a -> a.getBooks().size()).toList();
@@ -101,33 +101,33 @@ public class FetchJoinPagingCase extends VerificationCase {
         boolean limitInSubquery = limitInsideSubquery(fetchJoinSql);
         boolean plainHasLimit = containsLimit(plainSql);
 
-        evidence.fact("Hibernate 버전", hibernateVersion);
-        evidence.fact("페이지 크기", PAGE_SIZE);
-        evidence.fact("전체 작가 수 / 작가당 책 수", SeedService.AUTHORS + " / " + SeedService.BOOKS_PER_AUTHOR);
+        evidence.fact("Hibernate バージョン", hibernateVersion);
+        evidence.fact("ページサイズ", PAGE_SIZE);
+        evidence.fact("全著者数 / 著者あたりの書籍数", SeedService.AUTHORS + " / " + SeedService.BOOKS_PER_AUTHOR);
         evidence.fact("fetch join(distinct) + setMaxResults SQL", first(fetchJoinSql));
-        evidence.fact("fetch join SQL 에 limit 절이 있는가", fetchJoinHasLimit);
-        evidence.fact("limit 이 루트 서브쿼리 안에 있는가", limitInSubquery);
-        evidence.fact("돌려받은 작가 수", page.size());
-        evidence.fact("작가별 책 수", booksPerAuthor);
-        evidence.fact("fetch join(distinct 없음) + setMaxResults SQL", first(noDistinctSql));
-        evidence.fact("distinct 없을 때도 limit 이 있는가", containsLimit(noDistinctSql));
-        evidence.fact("일반 조회 + setMaxResults SQL", first(plainSql));
+        evidence.fact("fetch join SQL に limit 句があるか", fetchJoinHasLimit);
+        evidence.fact("limit がルートのサブクエリ内にあるか", limitInSubquery);
+        evidence.fact("返ってきた著者数", page.size());
+        evidence.fact("著者ごとの書籍数", booksPerAuthor);
+        evidence.fact("fetch join(distinct なし) + setMaxResults SQL", first(noDistinctSql));
+        evidence.fact("distinct なしでも limit があるか", containsLimit(noDistinctSql));
+        evidence.fact("通常の検索 + setMaxResults SQL", first(plainSql));
 
-        evidence.expect("일반 조회는 DB 에서 limit 으로 자른다", plainHasLimit);
+        evidence.expect("通常の検索は DB 側で limit により切り出す", plainHasLimit);
         if (major < 0) {
-            // 버전을 모르면 어느 기대값을 쓸지 정할 수 없다 — 크래시(ERROR) 대신 판정 불가로 남긴다
-            evidence.expectFlaky("Hibernate 메이저 버전을 판별할 수 있다 (" + hibernateVersion + ")", false);
+            // バージョンが分からなければどの期待値を使うか決められない — クラッシュ(ERROR)ではなく判定不能として残す
+            evidence.expectFlaky("Hibernate のメジャーバージョンを判別できる (" + hibernateVersion + ")", false);
         } else if (major <= 6) {
-            evidence.expect("[Hibernate ≤6] 컬렉션 fetch join 은 SQL 에 limit 이 붙지 않는다(메모리 페이징)", !fetchJoinHasLimit);
-            evidence.note("Hibernate 6 은 이 상황에서 HHH90003004 경고를 남기고 전건을 메모리로 올린다. 경고를 무시하면 운영에서 OOM 이 된다.");
+            evidence.expect("[Hibernate ≤6] コレクション fetch join は SQL に limit が付かない(メモリページング)", !fetchJoinHasLimit);
+            evidence.note("Hibernate 6 はこの状況で HHH90003004 警告を出し、全件をメモリに載せる。警告を無視すると本番で OOM になる。");
         } else {
-            evidence.expect("[Hibernate ≥7] limit 이 루트 엔티티 서브쿼리 안에 붙는다(DB 페이징)", limitInSubquery);
-            evidence.expectEquals("[Hibernate ≥7] 페이지 크기만큼의 작가를 돌려준다", PAGE_SIZE, page.size());
-            evidence.expect("[Hibernate ≥7] 각 작가의 컬렉션은 잘리지 않는다", collectionsComplete);
-            evidence.note("Hibernate 7 은 루트만 서브쿼리에서 자르므로 메모리 페이징·OOM 위험이 사라졌다. "
-                    + "다만 버전을 내리거나 6 계열 프로젝트에서는 여전히 메모리 페이징이므로, 답은 '버전에 따라 다르다'가 맞다.");
+            evidence.expect("[Hibernate ≥7] limit がルートエンティティのサブクエリ内に付く(DB ページング)", limitInSubquery);
+            evidence.expectEquals("[Hibernate ≥7] ページサイズ分の著者を返す", PAGE_SIZE, page.size());
+            evidence.expect("[Hibernate ≥7] 各著者のコレクションは切られない", collectionsComplete);
+            evidence.note("Hibernate 7 はルートだけをサブクエリで切り出すので、メモリページング・OOM の危険はなくなった。"
+                    + "ただしバージョンを下げたり 6 系のプロジェクトでは依然としてメモリページングなので、答えは「バージョンによって異なる」が正しい。");
         }
-        evidence.note("1:1·N:1 단순 연관에는 fetch join 이 안전하고, 버전과 무관하게 1:N 컬렉션 + 페이징에는 @BatchSize(JPA-05)가 이식성 있는 답이다.");
+        evidence.note("1:1・N:1 の単純な関連には fetch join が安全で、バージョンに関係なく 1:N コレクション + ページングには @BatchSize(JPA-05)が移植性のある答えだ。");
     }
 
     private List<String> capture(Runnable work) {
@@ -147,7 +147,7 @@ public class FetchJoinPagingCase extends VerificationCase {
                 .anyMatch(s -> s.contains("limit") || s.contains("fetch first") || s.contains("fetch next"));
     }
 
-    /** "from (select ... fetch first|limit ...) alias" 모양 — 루트만 서브쿼리에서 자른다. */
+    /** "from (select ... fetch first|limit ...) alias" の形 — ルートだけをサブクエリで切り出す。 */
     private boolean limitInsideSubquery(List<String> statements) {
         return statements.stream()
                 .map(s -> s.toLowerCase(Locale.ROOT))
@@ -155,6 +155,6 @@ public class FetchJoinPagingCase extends VerificationCase {
     }
 
     private String first(List<String> statements) {
-        return statements.isEmpty() ? "(수집된 SQL 없음)" : statements.get(0);
+        return statements.isEmpty() ? "(収集された SQL なし)" : statements.get(0);
     }
 }

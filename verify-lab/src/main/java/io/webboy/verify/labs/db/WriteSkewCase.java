@@ -14,14 +14,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Q97 확장 — 락을 안 걸고도 막을 수 있는 세 번째 선택지가 SERIALIZABLE 이다.
+ * Q97 拡張 — ロックをかけずに防げる 3 つ目の選択肢が SERIALIZABLE である。
  *
- * <p>write skew(쓰기 왜곡): 두 트랜잭션이 각자 "조건을 확인하고" 각자 다른 행을 고치는데,
- * 합치면 불변식이 깨지는 현상. 두 트랜잭션이 같은 행을 건드리지 않으므로
- * 낙관적 락(버전 충돌)도 REPEATABLE READ 도 잡지 못한다.
+ * <p>write skew(書き込みスキュー): 2 つのトランザクションがそれぞれ「条件を確認して」別々の行を更新するが、
+ * 合わせると不変条件が崩れる現象。2 つのトランザクションが同じ行に触れないため、
+ * 楽観的ロック(バージョン衝突)でも REPEATABLE READ でも捕まえられない。
  *
- * <p>H2 로는 검증할 수 없던 케이스다. PostgreSQL 의 SERIALIZABLE 은 SSI(Serializable Snapshot
- * Isolation) 구현이라 이 패턴을 실제로 탐지해 한쪽을 40001 로 끊는다.
+ * <p>H2 では検証できなかったケースである。PostgreSQL の SERIALIZABLE は SSI(Serializable Snapshot
+ * Isolation) の実装なので、このパターンを実際に検出して片方を 40001 で打ち切る。
  */
 @Component
 public class WriteSkewCase extends VerificationCase {
@@ -46,12 +46,12 @@ public class WriteSkewCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "'당직은 최소 1명' 같은 불변식을 동시성 아래에서 어떻게 지킵니까?";
+        return "「当直は最低 1 名」のような不変条件を、並行実行下でどう守りますか?";
     }
 
     @Override
     public String claim() {
-        return "각자 다른 행을 고치는 write skew 는 REPEATABLE READ 로도 낙관적 락으로도 막히지 않는다 — SERIALIZABLE 이면 한쪽이 40001 로 취소되어 불변식이 지켜진다";
+        return "別々の行を更新する write skew は REPEATABLE READ でも楽観的ロックでも防げない — SERIALIZABLE なら片方が 40001 で取り消され、不変条件が守られる";
     }
 
     @Override
@@ -59,29 +59,29 @@ public class WriteSkewCase extends VerificationCase {
         Result repeatableRead = runPair(Connection.TRANSACTION_REPEATABLE_READ);
         Result serializable = runPair(Connection.TRANSACTION_SERIALIZABLE);
 
-        evidence.fact("[REPEATABLE READ] 실패한 트랜잭션 수", repeatableRead.failures);
-        evidence.fact("[REPEATABLE READ] 발생한 오류", repeatableRead.error);
-        evidence.fact("[REPEATABLE READ] 최종 당직 인원", repeatableRead.remainingOnDuty);
-        evidence.fact("[SERIALIZABLE] 실패한 트랜잭션 수", serializable.failures);
-        evidence.fact("[SERIALIZABLE] 발생한 오류", serializable.error);
-        evidence.fact("[SERIALIZABLE] 최종 당직 인원", serializable.remainingOnDuty);
+        evidence.fact("[REPEATABLE READ] 失敗したトランザクション数", repeatableRead.failures);
+        evidence.fact("[REPEATABLE READ] 発生したエラー", repeatableRead.error);
+        evidence.fact("[REPEATABLE READ] 最終的な当直人数", repeatableRead.remainingOnDuty);
+        evidence.fact("[SERIALIZABLE] 失敗したトランザクション数", serializable.failures);
+        evidence.fact("[SERIALIZABLE] 発生したエラー", serializable.error);
+        evidence.fact("[SERIALIZABLE] 最終的な当直人数", serializable.remainingOnDuty);
 
-        evidence.expectEquals("REPEATABLE READ 에서는 둘 다 커밋되어 불변식이 깨진다(당직 0명)",
+        evidence.expectEquals("REPEATABLE READ では両方コミットされ、不変条件が崩れる(当直 0 名)",
                 0, repeatableRead.remainingOnDuty);
-        evidence.expectEquals("SERIALIZABLE 에서는 한쪽이 취소되어 당직 1명이 남는다",
+        evidence.expectEquals("SERIALIZABLE では片方が取り消され、当直 1 名が残る",
                 1, serializable.remainingOnDuty);
-        evidence.expect("SERIALIZABLE 의 취소는 직렬화 실패(40001)다",
+        evidence.expect("SERIALIZABLE の取り消しは直列化失敗(40001)である",
                 serializable.error.contains("40001"));
 
         jdbc.execute("DROP TABLE IF EXISTS oncall_demo");
 
-        evidence.note("write skew 는 '같은 행을 안 건드리므로' 행 단위 락도 버전 컬럼도 못 잡는다. 읽은 것과 쓴 것의 의존 관계를 추적하는 SSI 라야 잡힌다.");
-        evidence.note("대가는 재시도다. SERIALIZABLE 은 충돌을 막는 게 아니라 '틀린 결과 대신 40001 을 준다' — 애플리케이션에 재시도 루프가 반드시 있어야 한다(DB-07 과 같은 원칙).");
-        evidence.note("락으로 푸는 대안은 조건을 한 행에 모으는 것이다(당직 인원 수 카운터 행을 SELECT FOR UPDATE). 설계로 write skew 자체를 없애는 쪽이 더 싸다.");
-        evidence.note("MySQL InnoDB 의 SERIALIZABLE 은 SSI 가 아니라 모든 SELECT 를 잠그는 방식이라 성능 특성이 전혀 다르다 — 제품을 바꾸면 다시 재야 한다.");
+        evidence.note("write skew は「同じ行に触れない」ので、行単位のロックでもバージョン列でも捕まらない。読んだものと書いたものの依存関係を追跡する SSI でなければ捕まらない。");
+        evidence.note("代償はリトライである。SERIALIZABLE は衝突を防ぐのではなく「誤った結果の代わりに 40001 を返す」 — アプリケーションに必ずリトライループが必要だ(DB-07 と同じ原則)。");
+        evidence.note("ロックで解く代替案は、条件を 1 行に集約することだ(当直人数のカウンタ行を SELECT FOR UPDATE)。設計で write skew 自体をなくす方が安い。");
+        evidence.note("MySQL InnoDB の SERIALIZABLE は SSI ではなく全 SELECT をロックする方式なので、性能特性がまったく異なる — 製品を変えたら測り直す必要がある。");
     }
 
-    /** 두 트랜잭션이 각각 "당직이 2명이니 나는 빠져도 된다"고 판단하고 서로 다른 행을 끈다. */
+    /** 2 つのトランザクションがそれぞれ「当直が 2 名いるから自分は抜けてよい」と判断し、別々の行をオフにする。 */
     private Result runPair(int isolationLevel) throws Exception {
         jdbc.execute("DROP TABLE IF EXISTS oncall_demo");
         jdbc.execute("CREATE TABLE oncall_demo (name text PRIMARY KEY, on_duty boolean NOT NULL)");
@@ -111,7 +111,7 @@ public class WriteSkewCase extends VerificationCase {
                 connection.setAutoCommit(false);
                 connection.setTransactionIsolation(isolationLevel);
 
-                // 1) 조건 확인: 당직이 2명이면 내가 빠져도 된다
+                // 1) 条件確認: 当直が 2 名なら自分は抜けてよい
                 int onDuty;
                 try (var ps = connection.prepareStatement("SELECT count(*) FROM oncall_demo WHERE on_duty");
                      var rs = ps.executeQuery()) {
@@ -119,7 +119,7 @@ public class WriteSkewCase extends VerificationCase {
                     onDuty = rs.getInt(1);
                 }
 
-                // 2) 두 트랜잭션이 모두 '확인'을 마친 뒤에 각자 쓰기로 넘어간다
+                // 2) 両トランザクションが「確認」を終えてから、それぞれ書き込みに進む
                 bothRead.countDown();
                 bothRead.await(5, TimeUnit.SECONDS);
 

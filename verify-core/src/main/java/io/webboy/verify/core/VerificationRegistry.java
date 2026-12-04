@@ -17,7 +17,7 @@ public class VerificationRegistry {
         for (VerificationCase c : sorted) {
             VerificationCase previous = byId.put(c.id(), c);
             if (previous != null) {
-                throw new IllegalStateException("중복된 케이스 id: " + c.id()
+                throw new IllegalStateException("重複したケース id: " + c.id()
                         + " (" + previous.getClass().getName() + " vs " + c.getClass().getName() + ")");
             }
         }

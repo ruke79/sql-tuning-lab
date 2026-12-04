@@ -1,6 +1,6 @@
 package com.tuninglab.common;
 
-/** 대상 DBMS 방언. EXPLAIN 문법과 로딩 전략이 달라진다. */
+/** 対象 DBMS の方言。EXPLAIN の文法とロード戦略が変わる。 */
 public enum Dialect {
     POSTGRES,
     MYSQL,

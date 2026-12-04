@@ -1,51 +1,51 @@
 #!/usr/bin/env bash
-# §T-9 확장: FOR SHARE 락 범위가 대형 고객에서 얼마나 비싼가.
+# §T-9 拡張: FOR SHARE のロック範囲は大口顧客でどれほど高くつくか。
 #
-# t9-concurrency.sh 는 sync_cust 의 드리프트를 FOR SHARE 로 고쳤다. 그런데 sync_cust 는
-# **한 고객의 주문 전체**를 잠근다. TPC-H 자연 분포는 고객당 평균 10 / 최대 25건이라
-# 문제가 안 보이지만, 실무에는 주문 수천 건짜리 대형 계정이 있다.
+# t9-concurrency.sh は sync_cust のドリフトを FOR SHARE で直した。しかし sync_cust は
+# **1 顧客の注文すべて**をロックする。TPC-H の自然分布は顧客あたり平均 10 / 最大 25 件なので
+# 問題は見えないが、実務には注文数千件規模の大口アカウントがある。
 #
-# 이 스크립트가 답하는 질문
-#   1) 잠그는 행이 많아지면 FOR SHARE 자체가 느려지는가?      → 그렇다. 5,000행에서 약 1.45배
-#   2) 그럼 비용의 대부분은 어디서 나오는가?                   → 경합. 피해자가 통째로 막힌다
-#   3) 대기 길이가 고객 크기에 비례하는가?                     → 아니다. 크기는 "막히는 범위"를 키운다
-#   4) 그래서 처리량 손해는 무엇을 따라가는가?                 → 워크로드가 잠긴 범위와 겹치는 비율
+# 本スクリプトが答える問い
+#   1) ロックする行が増えると FOR SHARE 自体が遅くなるか?      → なる。5,000 行で約 1.45 倍
+#   2) ではコストの大半はどこから来るか?                       → 競合。被害側が丸ごとブロックされる
+#   3) 待ち時間は顧客の大きさに比例するか?                     → しない。大きさは「ブロックされる範囲」を広げる
+#   4) では処理量の損失は何に従うか?                           → ワークロードがロック範囲と重なる割合
 #
-# 주의: TPC-H 에는 대형 고객이 없으므로 **주문을 한 고객에게 몰아서 만든다.**
-#       원본 데이터를 바꾸므로 끝나면 재적재를 권한다(맨 아래 안내).
+# 注意: TPC-H には大口顧客がいないので**注文を 1 顧客に寄せて作る。**
+#       元データを変更するので、終了後は再ロードを推奨する(末尾の案内参照)。
 #
-# 사용법:
+# 使い方:
 #   ./t9-lock-range.sh
 #
-# 선행 조건: schema → load → index 완료
+# 前提条件: schema → load → index 完了
 set -uo pipefail
 
 PGHOST_="${PGHOST:-localhost}"
 PGPORT_="${PGPORT:-5432}"
-# work_mem — 큰 해시·정렬이 디스크로 넘치지 않게 **이 스크립트가 여는 세션에만** 건다.
-# PGOPTIONS 는 libpq 환경변수라 psql 과 pgbench 모두에 전달된다.
-# 서버 기본값은 건드리지 않는다 — 다른 실습의 측정 조건을 바꾸지 않기 위해서다.
+# work_mem — 大きなハッシュ・ソートがディスクにあふれないよう、**このスクリプトが開くセッションにだけ**設定する。
+# PGOPTIONS は libpq の環境変数なので psql と pgbench の両方に渡る。
+# サーバーのデフォルト値には触れない — 他の実習の測定条件を変えないためである。
 #
-# work_mem 은 **미리 잡아 두는 양이 아니라 상한**이다. 넘칠 일이 없으면 올려도
-# 아무 일도 안 일어나고(200만 행 tpcds·SF=0.5 tpch 에서 64MB 와 4GB 가 동일),
-# **넘기는 순간부터 지배적이 된다** — 해시가 디스크로 흘러 비용이 계단처럼 뛴다.
-# 그 경계는 생각보다 낮다: t7 의 UNION 은 팩트 200만 행당 약 28.7MB 를 쓰므로
-# 기본값 64MB 를 넘기는 지점이 약 457만 행이다(억 단위가 아니다).
-# 넘치는지는 EXPLAIN 의 'Batches: N(N>1)' / 'Disk Usage' 로 판별한다.
+# work_mem は**事前に確保する量ではなく上限**である。あふれることがなければ上げても
+# 何も起きず(200万行の tpcds・SF=0.5 の tpch では 64MB と 4GB が同一)、
+# **超えた瞬間から支配的になる** — ハッシュがディスクに流れ、コストが階段状に跳ね上がる。
+# その境界は思ったより低い: t7 の UNION はファクト 200万行あたり約 28.7MB を使うので
+# デフォルト 64MB を超えるのは約 457万行である(億単位ではない)。
+# あふれたかどうかは EXPLAIN の 'Batches: N(N>1)' / 'Disk Usage' で判別する。
 #
-# 다만 연산 노드당·병렬 워커당 붙으므로 RAM 이 작은 장비에서는 낮춰 잡을 것:
+# ただし演算ノードごと・並列ワーカーごとに効くので、RAM の小さいマシンでは低めに設定すること:
 #   WORK_MEM=512MB ./<script>.sh
 WORK_MEM="${WORK_MEM:-4096MB}"
 export PGOPTIONS="-c work_mem=$WORK_MEM"
 
-# PGPASSWORD 은 export 한다. pgbench 도 이 환경변수를 쓰고, timeout 으로 감쌀 psql 도
-# 셸 함수가 아니라 실제 명령이어야 하기 때문이다(아래 tsql 주석 참고).
+# PGPASSWORD は export する。pgbench もこの環境変数を使い、timeout で包む psql も
+# シェル関数ではなく実コマンドでなければならないからだ(下の tsql のコメント参照)。
 export PGPASSWORD=tuner
-# 클라이언트가 호스트에 있을 수도, 컨테이너 안에만 있을 수도 있다. 없다고 그냥 두면
-# psql 호출이 전부 빈 값을 돌려주고, 그 빈 값이 **다른 진단으로 둔갑한다** —
-# 실제로 "psql: command not found" 뒤에 "lineitem 에 인덱스가 없습니다"가 찍혀,
-# 사용자가 멀쩡한 DB 에 index 를 다시 돌렸다. 그래서 여기서 갈라 두고,
-# 아래 pg_precheck 이 '클라이언트 없음'과 '접속 불가'와 '인덱스 없음'을 구분해 말한다.
+# クライアントはホストにあることも、コンテナ内にしかないこともある。ないのを放置すると
+# psql 呼び出しがすべて空値を返し、その空値が**別の診断に化ける** —
+# 実際に "psql: command not found" の後に「lineitem にインデックスがない」と表示され、
+# ユーザーが正常な DB に index を再実行した。そこでここで分岐させておき、
+# 下の pg_precheck が「クライアントなし」「接続不可」「インデックスなし」を区別して伝える。
 CONTAINER="${CONTAINER:-tuninglab-postgres}"
 if command -v psql >/dev/null 2>&1; then
   PG_VIA=host
@@ -59,27 +59,27 @@ else
   PSQL(){ docker exec -i -e PGPASSWORD=tuner -e PGOPTIONS="${PGOPTIONS:-}" "$CONTAINER" psql -U tuner -d tpch -X -q "$@"; }
   PGBENCH(){ docker exec -i -e PGPASSWORD=tuner -e PGOPTIONS="${PGOPTIONS:-}" "$CONTAINER" pgbench -U tuner "$@"; }
 fi
-# 진단을 섞지 않는다 — 원인마다 다른 문장을 준다.
+# 診断を混ぜない — 原因ごとに別のメッセージを出す。
 pg_precheck() {
   if [ "$PG_VIA" = docker ] && ! command -v docker >/dev/null 2>&1; then
-    echo "  [중단] psql 도 docker 도 없습니다. 둘 중 하나:"
+    echo "  [中断] psql も docker もない。どちらか一方を:"
     echo "         sudo apt install postgresql-client"
     echo "         docker compose -f docker/docker-compose.yml up -d postgres"
     exit 1
   fi
-  # 이 시점에 sql() 은 아직 정의 전일 수 있다(스크립트마다 순서가 다르다).
-  # 정의돼 있는 쪽을 골라 직접 찔러 본다.
+  # この時点で sql() はまだ定義前かもしれない(スクリプトごとに順序が異なる)。
+  # 定義済みの方を選んで直接叩いてみる。
   local ok=""
   if declare -f PSQL >/dev/null 2>&1; then ok=$(PSQL -tAc "SELECT 1" 2>/dev/null)
   elif declare -f q >/dev/null 2>&1;    then ok=$(q "SELECT 1" 2>/dev/null); fi
   if ! printf %s "$ok" | grep -q 1; then
-    echo "  [중단] PostgreSQL 에 접속할 수 없습니다 (경로: $PG_VIA)."
-    [ "$PG_VIA" = docker ] && echo "         docker start $CONTAINER   # 컨테이너 이름이 다르면 CONTAINER=... 로 준다"
+    echo "  [中断] PostgreSQL に接続できない (経路: $PG_VIA)。"
+    [ "$PG_VIA" = docker ] && echo "         docker start $CONTAINER   # コンテナ名が異なれば CONTAINER=... で指定する"
     echo "         ./scripts/restore-lab.sh --check"
     exit 1
   fi
 }
-# 컨테이너 경로에서는 -f 로 줄 파일이 **컨테이너 안에** 있어야 한다. 경로를 바꿔 준다.
+# コンテナ経路では -f に渡すファイルが**コンテナ内に**なければならない。パスを置き換える。
 pg_stage() {
   if [ "$PG_VIA" = host ]; then printf %s "$1"; return; fi
   docker cp "$1" "$CONTAINER:/tmp/$(basename "$1")" >/dev/null 2>&1
@@ -90,32 +90,32 @@ pg_stage() {
 pg_precheck
 
 sql(){ PSQL -tAc "$1"; }
-# ── 규모 가드 ── (sql/q 정의 **뒤**여야 한다 — 앞에 뒀다가 "sql: command not found")
+# ── 規模ガード ── (sql/q の定義より**後**であること — 前に置いたら "sql: command not found" になった)
 . "$(cd "$(dirname "$0")/../.." && pwd)/scripts/_scale-guard.inc"
 scale_guard "$(sql "SELECT count(*) FROM lineitem")" 4 "$0"
 . "$(cd "$(dirname "$0")/../.." && pwd)/scripts/_abort-trap.inc"
-# timeout 은 외부 바이너리라 **셸 함수를 실행할 수 없다.**
-#   timeout 20 sql "..."  →  "failed to run command 'sql'" 로 즉시 실패한다(정정 목록 10번).
-# **래퍼를 거쳐야 한다.** 여기만 psql 을 직접 불렀다가, 호스트에 클라이언트가 없는
-# 환경에서 `psql: command not found` 로 즉시 끝났다. 2>&1 >/dev/null 로 삼켜져서
-# ②의 경합 측정이 "3ms / 2ms — 안 막혔다"로 찍혔다. **실행이 안 된 것을 결과로 읽을 뻔했다.**
-# 바깥 `timeout` 대신 **서버의 statement_timeout** 을 쓴다. 함수는 bash -c 하위 셸에
-# 안 보이므로 timeout 과 래퍼를 같이 쓸 수 없고, 어차피 여기서 재려는 것은
-# '락을 얼마나 기다리는가'라 서버 쪽에서 끊는 게 맞다(전송 경로와 무관해진다).
+# timeout は外部バイナリなので**シェル関数を実行できない。**
+#   timeout 20 sql "..."  →  "failed to run command 'sql'" で即失敗する(訂正リスト 10 番)。
+# **ラッパーを経由しなければならない。** ここだけ psql を直接呼んでいたため、ホストにクライアントがない
+# 環境で `psql: command not found` で即終了した。2>&1 >/dev/null で握りつぶされ、
+# ② の競合測定が「3ms / 2ms — ブロックされなかった」と表示された。**実行されなかったものを結果と読むところだった。**
+# 外側の `timeout` の代わりに**サーバーの statement_timeout** を使う。関数は bash -c のサブシェルから
+# 見えないので timeout とラッパーは併用できず、どのみちここで測りたいのは
+# 「ロックをどれだけ待つか」なのでサーバー側で打ち切るのが正しい(転送経路に依存しなくなる)。
 tsql(){ PSQL -tAc "SET statement_timeout='$1s'; $2" 2>/dev/null; }
 
 NIDX=$(sql "SELECT count(*) FROM pg_indexes WHERE tablename='lineitem'")
-[ "${NIDX:-0}" -lt 2 ] && { echo "  [중단] index 를 먼저 실행하세요."; exit 1; }
+[ "${NIDX:-0}" -lt 2 ] && { echo "  [中断] 先に index を実行すること。"; exit 1; }
 
-echo "§T-9 FOR SHARE 락 범위"
+echo "§T-9 FOR SHARE ロック範囲"
 echo
-echo "── TPC-H 자연 분포 (편중이 없다) ──"
+echo "── TPC-H 自然分布 (偏りがない) ──"
 PSQL -c "WITH c AS (SELECT o_custkey, count(*) n FROM orders GROUP BY 1)
-         SELECT min(n) AS 최소, round(avg(n),1) AS 평균, max(n) AS 최대 FROM c;"
-echo "  → 대형 계정이 없으므로 인위적으로 만든다."
+         SELECT min(n) AS 最小, round(avg(n),1) AS 平均, max(n) AS 最大 FROM c;"
+echo "  → 大口アカウントがないので人為的に作る。"
 echo
 
-# ── 준비 ──────────────────────────────────────────────────────────────
+# ── 準備 ──────────────────────────────────────────────────────────────
 sql "SET client_min_messages=warning; DROP TABLE IF EXISTS lineitem_denorm CASCADE;" >/dev/null 2>&1
 sql "CREATE TABLE lineitem_denorm (
        l_orderkey BIGINT NOT NULL, l_linenumber INTEGER NOT NULL,
@@ -124,9 +124,9 @@ sql "CREATE TABLE lineitem_denorm (
        o_orderdate DATE NOT NULL, o_shippriority INTEGER NOT NULL,
        CONSTRAINT pk_ld PRIMARY KEY (l_orderkey, l_linenumber));" >/dev/null 2>&1
 sql "CREATE INDEX ix_ld_ord ON lineitem_denorm(l_orderkey);" >/dev/null 2>&1
-# setsize() 가 orders.o_custkey 를 통째로 재배치한다 — 되돌리려면 원본이 있어야 한다.
-# (t9-change-queue·t9-queue-tuning 은 이 백업을 갖고 있었는데 여기만 없어서,
-#  이 스크립트를 돌리면 재적재 말고는 복구할 방법이 없었다.)
+# setsize() が orders.o_custkey を丸ごと再配置する — 元に戻すには元データが必要である。
+# (t9-change-queue・t9-queue-tuning はこのバックアップを持っていたがここだけなかったため、
+#  本スクリプトを回すと再ロード以外に復旧手段がなかった。)
 sql "DROP TABLE IF EXISTS orders_cust_bak;
      CREATE TABLE orders_cust_bak AS SELECT o_orderkey, o_custkey FROM orders;
      ALTER TABLE orders_cust_bak ADD PRIMARY KEY (o_orderkey);" >/dev/null 2>&1
@@ -148,7 +148,7 @@ BEGIN
 END $$ LANGUAGE plpgsql;
 EOSQL
 
-# 고객1이 주문 $1 건을 갖도록 만든다 (키 1..$1 을 몰아준다)
+# 顧客1 が注文 $1 件を持つようにする (キー 1..$1 を寄せる)
 setsize(){
   sql "UPDATE orders SET o_custkey=(2+(o_orderkey%1000)) WHERE o_custkey=1;" >/dev/null 2>&1
   sql "UPDATE orders SET o_custkey=1 WHERE o_orderkey <= $1;" >/dev/null 2>&1
@@ -163,30 +163,30 @@ usetrg(){ sql "DROP TRIGGER IF EXISTS t_sync_cust ON customer;
                  FOR EACH ROW EXECUTE FUNCTION $1();" >/dev/null 2>&1; }
 mn(){ echo "$1"|tr ' ' '\n'|grep -v '^$'|sort -g|head -1; }
 
-# ── ① 단일 세션 비용 ──────────────────────────────────────────────────
-echo "── ① 단일 세션: 잠그는 행이 많아지면 FOR SHARE 가 느려지는가 ──"
-# 등급값은 시퀀스로 매번 다르게 만든다. random() 로는 새 값이 옛 값과 같아
-# IS DISTINCT FROM 가드에 걸려 트리거가 no-op 이 되는 시행이 섞이고,
-# **최소값을 취하는 순간 정확히 그 no-op 만 골라내게 된다**(정정 목록 11번).
+# ── ① 単一セッションのコスト ──────────────────────────────────────────────────
+echo "── ① 単一セッション: ロックする行が増えると FOR SHARE は遅くなるか ──"
+# セグメント値はシーケンスで毎回違う値にする。random() だと新しい値が古い値と同じになり
+# IS DISTINCT FROM ガードに引っかかってトリガーが no-op になる試行が混じり、
+# **最小値を取った瞬間、まさにその no-op だけを選び出すことになる**(訂正リスト 11 番)。
 sql "DROP SEQUENCE IF EXISTS seg_seq; CREATE SEQUENCE seg_seq;" >/dev/null 2>&1
 one(){ PSQL -c "\timing on" -c "BEGIN; UPDATE customer SET c_mktsegment='S'||nextval('seg_seq')
                                  WHERE c_custkey=1; ROLLBACK;" 2>/dev/null \
         | grep -m1 "^Time:" | grep -oE "[0-9]+\.[0-9]+"; }
-printf "  %-10s %-11s %11s %12s %8s\n" "주문수" "denorm행" "naive(ms)" "FOR SHARE" "배수"
+printf "  %-10s %-11s %11s %12s %8s\n" "注文数" "denorm行" "naive(ms)" "FOR SHARE" "倍率"
 for N in 10 100 1000 5000; do
   setsize $N
   LD=$(sql "SELECT count(*) FROM lineitem_denorm d JOIN orders o ON d.l_orderkey=o.o_orderkey WHERE o.o_custkey=1")
   usetrg sync_cust_naive; one >/dev/null; A=""; for i in 1 2 3 4 5; do A="$A $(one)"; done
   usetrg sync_cust_fs;    one >/dev/null; B=""; for i in 1 2 3 4 5; do B="$B $(one)"; done
   a=$(mn "$A"); b=$(mn "$B")
-  printf "  %-10s %-11s %11s %12s %8s\n" "$N" "$LD" "$a" "$b" "$(awk -v x=$a -v y=$b 'BEGIN{printf "%.2f배",y/x}')"
+  printf "  %-10s %-11s %11s %12s %8s\n" "$N" "$LD" "$a" "$b" "$(awk -v x=$a -v y=$b 'BEGIN{printf "%.2f倍",y/x}')"
 done
-echo "  → 몸통은 denorm 행 갱신 비용이 맞다. 다만 같은 행 수에서 비교하면 1,000건 이상에서"
-echo "     1.4~1.5배가 붙는다 — 행 공유 락 획득 비용은 실재한다. 단, 아래 경합 비용보다는 작다."
+echo "  → 本体は確かに denorm 行の更新コストである。ただし同じ行数で比べると 1,000 件以上で"
+echo "     1.4~1.5 倍が上乗せされる — 行共有ロック取得のコストは実在する。ただし下の競合コストよりは小さい。"
 echo
 
-# ── ② 경합 비용 ───────────────────────────────────────────────────────
-echo "── ② 경합: 잠긴 주문 하나를 무관한 트랜잭션이 건드리면 ──"
+# ── ② 競合コスト ───────────────────────────────────────────────────────
+echo "── ② 競合: ロックされた注文 1 件を無関係なトランザクションが触ると ──"
 setsize 5000
 V=$(sql "SELECT o_orderkey FROM orders WHERE o_custkey=1 ORDER BY o_orderkey LIMIT 1")
 for T in sync_cust_naive sync_cust_fs; do
@@ -194,16 +194,16 @@ for T in sync_cust_naive sync_cust_fs; do
   ( sql "BEGIN; UPDATE customer SET c_mktsegment='LK' WHERE c_custkey=1; SELECT pg_sleep(5); ROLLBACK;" >/dev/null 2>&1 ) &
   sleep 2.5
   s=$(date +%s%N); tsql 20 "UPDATE orders SET o_shippriority=7 WHERE o_orderkey=$V;" >/dev/null 2>&1; e=$(date +%s%N)
-  printf "  %-18s 무관한 UPDATE orders 소요: %6d ms\n" "$T" $(( (e-s)/1000000 ))
+  printf "  %-18s 無関係な UPDATE orders 所要: %6d ms\n" "$T" $(( (e-s)/1000000 ))
   wait
 done
-echo "  → 등급과 아무 상관 없는 트랜잭션이 등급변경 트랜잭션의 커밋까지 통째로 막힌다."
-echo "  ※ 대기 길이는 고객 크기가 아니라 '앞선 트랜잭션이 얼마나 오래 열려 있는가'로 정해진다."
-echo "     고객 크기가 키우는 것은 대기 길이가 아니라 '막히는 범위'다 — 그것을 ③에서 잰다."
+echo "  → セグメントと何の関係もないトランザクションが、セグメント変更トランザクションのコミットまで丸ごとブロックされる。"
+echo "  ※ 待ち時間は顧客の大きさではなく「先行トランザクションがどれだけ長く開いているか」で決まる。"
+echo "     顧客の大きさが広げるのは待ち時間ではなく「ブロックされる範囲」だ — それを ③ で測る。"
 echo
 
-# ── ③ 처리량: 적중률만 바꿔서 ─────────────────────────────────────────
-echo "── ③ 처리량: 워크로드 키 범위는 1~5,000 고정, 고객1 소유 비율만 변경 ──"
+# ── ③ 処理量: 命中率だけを変えて ─────────────────────────────────────────
+echo "── ③ 処理量: ワークロードのキー範囲は 1~5,000 固定、顧客1 の所有割合だけを変更 ──"
 cat > /tmp/t9_skew.sql <<'EOF'
 \set r random(1, 100)
 \set ord random(1, 5000)
@@ -214,17 +214,17 @@ BEGIN;
 UPDATE orders SET o_shippriority = :r % 7 WHERE o_orderkey = :ord;
 END;
 EOF
-# **표본 크기를 같이 본다.** 12초 고정이라 tps 가 낮은 조건(=적중률 100%)에서는
-# 트랜잭션이 1,000건도 안 돼 비율이 크게 흔들린다. 실제로 같은 조건 5회에서 100% 열이
-# 0.50~2.47 로 4.9배 벌어졌다(1% 열은 0.94~1.01 로 안정). 그래서 tps 뿐 아니라
-# '이 값이 몇 건에서 나왔는지'를 기억해 두고, 적으면 그렇게 말한다.
+# **標本サイズも併せて見る。** 12 秒固定なので tps の低い条件(=命中率 100%)では
+# トランザクションが 1,000 件にも満たず比率が大きくぶれる。実際に同条件 5 回で 100% 列が
+# 0.50~2.47 と 4.9 倍開いた(1% 列は 0.94~1.01 で安定)。そこで tps だけでなく
+# 「この値が何件から出たか」を覚えておき、少なければそう伝える。
 SECS_T=12
 run(){ PGBENCH -f "$(pg_stage /tmp/t9_skew.sql)" \
          -c 8 -j 4 -T "$SECS_T" -n tpch 2>&1 | grep -oP 'tps = \K[0-9.]+' | head -1; }
-# 표본 크기는 **부모 셸에서** 센다. run() 안에서 변수에 담으면 $(run) 이 서브셸이라
-# 값이 부모로 안 넘어오고, set -u 아래에서 unbound variable 로 죽는다(실제로 그랬다).
+# 標本サイズは**親シェルで**数える。run() 内で変数に入れると $(run) がサブシェルなので
+# 値が親に渡らず、set -u の下で unbound variable で落ちる(実際にそうなった)。
 tx_of(){ awk -v t="${1:-0}" -v s="$SECS_T" 'BEGIN{printf "%.0f", t*s}'; }
-printf "  %-10s %-9s %13s %13s %8s\n" "주문수" "적중률" "naive tps" "FOR SHARE" "손해"
+printf "  %-10s %-9s %13s %13s %8s\n" "注文数" "命中率" "naive tps" "FOR SHARE" "損失"
 declare -A LOSS NAIVE TX
 for N in 50 500 5000; do
   setsize $N
@@ -233,46 +233,46 @@ for N in 50 500 5000; do
   done
   LOSS[$N]=$(awk -v x="$A" -v y="$B" 'BEGIN{ if (y+0>0) printf "%.2f", x/y; else print "0" }')
   NAIVE[$N]="$A"; TX[$N]="$(tx_of "$A")"
-  printf "  %-10s %-9s %13s %13s %7s배\n" "$N" "$(awk -v n=$N 'BEGIN{printf "%.0f%%",n/5000*100}')" \
+  printf "  %-10s %-9s %13s %13s %7s倍\n" "$N" "$(awk -v n=$N 'BEGIN{printf "%.0f%%",n/5000*100}')" \
          "$A" "$B" "${LOSS[$N]}"
 done
 echo
-# **해석을 박아 두지 않는다.** 문서 실측(SF=0.5)에서는 손해가 1% 0.95배 → 100% 2.47배로
-# 적중률을 따라 올랐다. 그런데 SF=10 에서는 1% 1.23배 → 100% 0.99배로 **방향이 뒤집혔다.**
-# 100% 에서는 naive 도 FOR SHARE 도 같은 지점에서 직렬화돼(팬아웃 자체가 병목) 락이
-# 더 보탤 것이 없기 때문이다. 그런데도 옛 문장이 그대로 찍혀 표와 어긋났다.
-echo "해석:"
-echo "  이번 실행의 손해: 1% ${LOSS[50]}배 / 10% ${LOSS[500]}배 / 100% ${LOSS[5000]}배"
-# 100% 조건은 tps 가 낮아 12초에 담기는 트랜잭션이 적다 — 비율을 단정하면 안 된다.
+# **解釈を固定文にしない。** ドキュメントの実測(SF=0.5)では損失が 1% 0.95 倍 → 100% 2.47 倍と
+# 命中率に従って上がった。ところが SF=10 では 1% 1.23 倍 → 100% 0.99 倍と**方向が逆転した。**
+# 100% では naive も FOR SHARE も同じ地点で直列化され(ファンアウト自体がボトルネック)、ロックが
+# 上乗せするものがないからだ。それなのに古い文がそのまま表示され、表と食い違った。
+echo "解釈:"
+echo "  今回の実行の損失: 1% ${LOSS[50]}倍 / 10% ${LOSS[500]}倍 / 100% ${LOSS[5000]}倍"
+# 100% 条件は tps が低く 12 秒に収まるトランザクションが少ない — 比率を断定してはならない。
 if [ "${TX[5000]:-0}" -lt 2000 ]; then
-  echo "  ⚠️ **100% 열의 배수는 믿지 말 것.** 이 조건은 ${SECS_T}초에 약 ${TX[5000]}건밖에"
-  echo "     못 돌아(1% 조건은 약 ${TX[50]}건) 표본이 작다. 같은 조건 5회 반복에서 이 열이"
-  echo "     **0.50~2.47배로 4.9배 벌어졌다** — 1% 열은 0.94~1.01 로 안정적이었다."
-  echo "     더 재려면 시간을 늘린다: SECS_T 를 키우거나 여러 번 돌려 중앙값을 본다."
+  echo "  ⚠️ **100% 列の倍率は信用しないこと。** この条件は ${SECS_T} 秒で約 ${TX[5000]} 件しか"
+  echo "     回らず(1% 条件は約 ${TX[50]} 件)標本が小さい。同条件 5 回の繰り返しでこの列が"
+  echo "     **0.50~2.47 倍と 4.9 倍開いた** — 1% 列は 0.94~1.01 で安定していた。"
+  echo "     さらに測るなら時間を延ばす: SECS_T を大きくするか、複数回回して中央値を見る。"
 fi
-echo "  안정적으로 재현되는 것은 손해 배수가 아니라 **naive 열의 100% 값**이다:"
+echo "  安定して再現するのは損失倍率ではなく **naive 列の 100% の値**である:"
 echo "     1% ${NAIVE[50]} → 10% ${NAIVE[500]} → 100% ${NAIVE[5000]} tps."
-echo "     8회 측정(장비 2대 · SF 0.5/10)에서 100% 열은 **44~84 tps** 로 좁았다 —"
-echo "     그 조건이 하는 일(고객1 의 denorm 20,075 행 갱신)은 SF 와 무관하게 같기 때문이다."
-echo "     반면 1% 열은 761~7,691 로 장비를 탄다. 붕괴 배수(9~130배)는 그래서 환경 함수다."
-echo "  **락을 아예 안 써도** 편중이 생기면 처리량이 무너진다 — 주된 피해는 락이 아니라"
-echo "  팬아웃 자체(등급 1건 변경 = denorm 2만 행 갱신)다. 락을 빼는 것은 해법이 아니다."
-echo "  → 정합성 락의 비용은 '무엇을 잠그느냐'가 아니라 '누가 그걸 건드리느냐'다."
-echo "  → 판단 기준은 락 범위의 크기가 아니라 그 범위가 쓰기 트래픽과 겹치는 비율이며,"
-echo "     이건 스키마가 아니라 워크로드를 봐야 안다."
-echo "  → 대형 계정에 쓰기가 몰리는 시스템이라면 행 락 대신 변경 큐 + 비동기 전파 +"
-echo "     정합성 배치를 검토하거나, 애초에 그 컬럼을 반정규화하지 않는 쪽을 봐야 한다."
+echo "     8 回の測定(マシン 2 台 · SF 0.5/10)で 100% 列は **44~84 tps** と狭かった —"
+echo "     その条件がやる仕事(顧客1 の denorm 20,075 行の更新)は SF に関係なく同じだからだ。"
+echo "     一方 1% 列は 761~7,691 とマシンに左右される。崩壊倍率(9~130 倍)はだから環境の関数である。"
+echo "  **ロックをまったく使わなくても**偏りが生じれば処理量は崩れる — 主な被害はロックではなく"
+echo "  ファンアウトそのもの(セグメント 1 件変更 = denorm 2 万行更新)だ。ロックを外すのは解法ではない。"
+echo "  → 整合性ロックのコストは「何をロックするか」ではなく「誰がそれに触るか」で決まる。"
+echo "  → 判断基準はロック範囲の大きさではなく、その範囲が書き込みトラフィックと重なる割合であり、"
+echo "     それはスキーマではなくワークロードを見なければ分からない。"
+echo "  → 大口アカウントに書き込みが集中するシステムなら、行ロックの代わりに変更キュー + 非同期伝播 +"
+echo "     整合性バッチを検討するか、そもそもその列を非正規化しない方向を考えるべきである。"
 echo
 
-# ── 정리 ──────────────────────────────────────────────────────────────
-# **명령을 찍기만 하면 안 된다.** 이 스크립트가 다는 트리거는 원본 테이블의 모든 쓰기에
-# 발화하고, 남은 denorm/큐 테이블은 다음 실습의 숫자를 조용히 바꾼다. 실제로
-# t9-preaggregation 이 남긴 매트뷰 때문에 재적재가 통째로 막힌 적이 있다.
-# 되돌릴 수 있는 것은 되돌리고, 못 되돌리는 것은 **무엇이 남았는지 정확히 말한다.**
-echo "정리:"
+# ── 後片付け ──────────────────────────────────────────────────────────────
+# **コマンドを表示するだけではいけない。** 本スクリプトが付けるトリガーは元テーブルのすべての書き込みで
+# 発火し、残った denorm/キューテーブルは次の実習の数字を黙って変える。実際に
+# t9-preaggregation が残したマテビューのせいで再ロードが丸ごと止まったことがある。
+# 戻せるものは戻し、戻せないものは**何が残ったかを正確に伝える。**
+echo "後片付け:"
 if [ "${KEEP:-0}" = "1" ]; then
-  echo "  KEEP=1 — 남겨 둔다. ⚠️ t_sync_cust 는 customer 의 모든 UPDATE 에 발화하고,"
-  echo "     orders.o_custkey 는 인위적 분포 그대로다. 다음 측정 전에 지울 것."
+  echo "  KEEP=1 — 残しておく。⚠️ t_sync_cust は customer のすべての UPDATE で発火し、"
+  echo "     orders.o_custkey は人為的な分布のままである。次の測定前に削除すること。"
 else
   sql "UPDATE orders o SET o_custkey=b.o_custkey FROM orders_cust_bak b
        WHERE o.o_orderkey=b.o_orderkey AND o.o_custkey IS DISTINCT FROM b.o_custkey;" >/dev/null 2>&1
@@ -282,11 +282,11 @@ else
        DROP SEQUENCE IF EXISTS seg_seq;" >/dev/null 2>&1
   LT=$(sql "SELECT count(*) FROM pg_trigger WHERE tgname LIKE 't\\_sync%'")
   LD=$(sql "SELECT count(*) FROM pg_tables WHERE tablename IN ('lineitem_denorm','orders_cust_bak')")
-  echo "  트리거·denorm·백업을 지우고 orders.o_custkey 를 원래 분포로 되돌렸다."
-  echo "  남은 t_sync% ${LT} / 실험 테이블 ${LD}   (둘 다 0 이어야 한다)"
-  echo "  ※ customer.c_mktsegment 는 측정 중 바뀐 채다(값만 다르고 행수는 그대로)."
-  echo "    문서 실측과 맞춰야 하면 ./scripts/restore-lab.sh --force-tpch 로 재적재한다."
+  echo "  トリガー・denorm・バックアップを削除し、orders.o_custkey を元の分布に戻した。"
+  echo "  残った t_sync% ${LT} / 実験テーブル ${LD}   (どちらも 0 であること)"
+  echo "  ※ customer.c_mktsegment は測定中に変わったままである(値が違うだけで行数は同じ)。"
+  echo "    ドキュメントの実測と合わせる必要があれば ./scripts/restore-lab.sh --force-tpch で再ロードする。"
 fi
 
-# 여기까지 왔으면 본문의 정리가 끝났다 — EXIT 트랩이 같은 일을 다시 하지 않게 한다.
+# ここまで来たら本体の後片付けは終わっている — EXIT トラップが同じことを繰り返さないようにする。
 LAB_DONE=1

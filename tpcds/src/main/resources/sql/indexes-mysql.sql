@@ -1,4 +1,4 @@
--- TPC-DS 보조 인덱스 세트 - MySQL (PK는 스키마 생성 시 포함됨)
+-- TPC-DS 補助インデックスセット - MySQL (PK はスキーマ作成時に含まれる)
 
 CREATE INDEX idx_ss_sold_date ON store_sales (ss_sold_date_sk);
 CREATE INDEX idx_ss_customer  ON store_sales (ss_customer_sk);

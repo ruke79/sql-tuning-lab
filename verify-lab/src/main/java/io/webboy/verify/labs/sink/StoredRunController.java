@@ -13,10 +13,10 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * 전체 검증을 실행하고 결과를 verify_result 테이블에 적재하는 엔드포인트.
+ * 全検証を実行し、結果を verify_result テーブルに格納するエンドポイント。
  *
- * <p>verify-core 의 {@code /verify/run} 은 결과를 응답으로만 돌려준다 — 그건 코어가
- * 어떤 저장소에도 붙지 않기 위해서다. 적재는 랩의 결정이므로 랩 쪽 컨트롤러로 분리했다.
+ * <p>verify-core の {@code /verify/run} は 結果をレスポンスとして返すだけだ — コアが
+ * どのストレージにも依存しないためである。格納はラボ側の判断なので、ラボ側のコントローラに分離した。
  *
  * <pre>
  *   curl -X POST localhost:8080/verify/run-and-store

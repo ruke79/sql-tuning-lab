@@ -11,18 +11,18 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Q5 · Q189 — 복합 인덱스 {@code (A, B)} 는 선행 컬럼 A 가 조건에 있어야 탄다.
+ * Q5 · Q189 — 複合インデックス {@code (A, B)} は先頭カラム A が条件にあるときに使われる。
  *
- * <p>원고는 이 명제를 두 번(Q5 인덱스 원리, Q189 단답) 말하고 서로를 참조한다.
- * 이유는 B+Tree 가 <b>A 로 먼저 정렬</b>돼 있어서, A 가 불확정이면 트리를 내려갈 출발점이 없기 때문이다.
- * 여기에 커버링 인덱스(Index Only Scan)까지 한 번에 관측한다.
+ * <p>原稿はこの命題を2回(Q5 インデックスの原理、Q189 短答)述べ、互いを参照している。
+ * 理由は B+Tree が <b>A で先にソート</b>されているため、A が不確定だとツリーを降りる出発点がないからだ。
+ * ここではカバリングインデックス(Index Only Scan)までまとめて観測する。
  */
 @Component
 public class CompositeIndexCase extends VerificationCase {
 
     private static final int ROWS = 200_000;
 
-    /** {@code cost=시작..총} 에서 총비용을 뽑는다. */
+    /** {@code cost=開始..総} から総コストを取り出す。 */
     private static final Pattern TOTAL_COST = Pattern.compile("cost=[0-9.]+\\.\\.([0-9.]+)");
 
     private final JdbcTemplate jdbc;
@@ -43,17 +43,17 @@ public class CompositeIndexCase extends VerificationCase {
 
     @Override
     public String question() {
-        return "복합 인덱스 (A, B) 를 만들었는데 B 만 조건에 넣으면 어떻게 됩니까?";
+        return "複合インデックス (A, B) を作ったのに B だけを条件に入れるとどうなりますか？";
     }
 
     @Override
     public String claim() {
-        return "복합 인덱스는 선행 컬럼이 조건에 있어야 제대로 탄다. A 로 조회하면 인덱스를 타지만 B 만으로 조회하면 인덱스 스캔이 아니거나 비효율적인 경로가 되고, 조회 컬럼이 인덱스에 다 들어 있으면 테이블을 안 읽는 Index Only Scan 이 된다";
+        return "複合インデックスは先頭カラムが条件にあって初めてまともに使われる。A で検索するとインデックスを使うが、B だけで検索するとインデックススキャンにならないか非効率な経路になり、検索カラムがすべてインデックスに含まれていればテーブルを読まない Index Only Scan になる";
     }
 
     @Override
     public boolean nondeterministic() {
-        return true;   // 계획 선택은 통계와 비용 모델에 좌우된다
+        return true;   // 実行計画の選択は統計とコストモデルに左右される
     }
 
     @Override
@@ -63,11 +63,11 @@ public class CompositeIndexCase extends VerificationCase {
         jdbc.update("INSERT INTO composite_demo SELECT g % 1000, g % 997, 'payload-' || g "
                 + "FROM generate_series(1, " + ROWS + ") g");
         jdbc.execute("CREATE INDEX idx_composite_ab ON composite_demo (a, b)");
-        // ANALYZE 만으로는 Index Only Scan 이 나오지 않는다. PostgreSQL 은 인덱스 엔트리만으로
-        // 답할 수 있어도 "그 행이 이 트랜잭션에 보이는가"를 알아야 하는데, 그 정보는 힙에 있다.
-        // VACUUM 이 visibility map 에 '이 페이지의 행은 전부 보인다'를 기록해야 비로소
-        // 힙 접근을 건너뛸 수 있다 — 방금 INSERT 만 한 테이블에서 Index Only Scan 이
-        // 안 나오는 이유가 바로 이것이다.
+        // ANALYZE だけでは Index Only Scan は出ない。PostgreSQL はインデックスエントリだけで
+        // 答えられても「その行がこのトランザクションから見えるか」を知る必要があり、その情報はヒープにある。
+        // VACUUM が visibility map に「このページの行はすべて可視」と記録して初めて
+        // ヒープアクセスを省略できる — INSERT しただけのテーブルで Index Only Scan が
+        // 出ない理由はまさにこれだ。
         jdbc.execute("VACUUM (ANALYZE) composite_demo");
 
         String leading = explain("SELECT count(*) FROM composite_demo WHERE a = 42");
@@ -83,32 +83,32 @@ public class CompositeIndexCase extends VerificationCase {
         boolean coveringIsIndexOnly = covering.toLowerCase(Locale.ROOT).contains("index only scan");
         boolean heapIsNotIndexOnly = !needsHeap.toLowerCase(Locale.ROOT).contains("index only scan");
 
-        evidence.fact("행 수 / 인덱스", ROWS + " / (a, b)");
-        evidence.fact("선행 컬럼만 (a=42)", leading);
-        evidence.fact("두 컬럼 모두 (a=42 AND b=42)", both);
-        evidence.fact("후행 컬럼만 (b=42)", trailingOnly);
-        evidence.fact("조회 컬럼이 인덱스에 다 있음 (SELECT b WHERE a=42)", covering);
-        evidence.fact("인덱스에 없는 컬럼 조회 (SELECT payload WHERE a=42)", needsHeap);
+        evidence.fact("行数 / インデックス", ROWS + " / (a, b)");
+        evidence.fact("先頭カラムのみ (a=42)", leading);
+        evidence.fact("両カラムとも (a=42 AND b=42)", both);
+        evidence.fact("後続カラムのみ (b=42)", trailingOnly);
+        evidence.fact("検索カラムがすべてインデックスにある (SELECT b WHERE a=42)", covering);
+        evidence.fact("インデックスにないカラムを検索 (SELECT payload WHERE a=42)", needsHeap);
 
-        evidence.fact("선행 컬럼 조회의 계획 비용", String.format("%.2f", leadingCost));
-        evidence.fact("후행 컬럼만 조회의 계획 비용", String.format("%.2f", trailingCost));
-        evidence.fact("비용 배수(후행 ÷ 선행)", String.format("%.0f배", trailingCost / leadingCost));
+        evidence.fact("先頭カラム検索の計画コスト", String.format("%.2f", leadingCost));
+        evidence.fact("後続カラムのみ検索の計画コスト", String.format("%.2f", trailingCost));
+        evidence.fact("コスト倍率(後続 ÷ 先頭)", String.format("%.0f倍", trailingCost / leadingCost));
 
-        evidence.expect("선행 컬럼 조건은 인덱스를 탄다", leadingUsesIndex);
-        evidence.expect("두 컬럼 모두 주면 당연히 인덱스를 탄다", bothUsesIndex);
-        evidence.expect("후행 컬럼만으로는 탐색 범위를 좁히지 못해 비용이 10배 이상으로 뛴다",
+        evidence.expect("先頭カラムの条件はインデックスを使う", leadingUsesIndex);
+        evidence.expect("両カラムとも指定すれば当然インデックスを使う", bothUsesIndex);
+        evidence.expect("後続カラムだけでは探索範囲を絞れず、コストが10倍以上に跳ね上がる",
                 trailingCost > leadingCost * 10);
-        evidence.expect("조회 컬럼이 인덱스에 다 있고 VACUUM 이 끝났으면 Index Only Scan 이 된다", coveringIsIndexOnly);
-        evidence.expect("인덱스에 없는 컬럼을 조회하면 테이블(힙)을 읽어야 한다", heapIsNotIndexOnly);
+        evidence.expect("検索カラムがすべてインデックスにあり VACUUM 済みなら Index Only Scan になる", coveringIsIndexOnly);
+        evidence.expect("インデックスにないカラムを検索するとテーブル(ヒープ)を読む必要がある", heapIsNotIndexOnly);
 
         jdbc.execute("DROP TABLE IF EXISTS composite_demo");
 
-        evidence.note("이유는 B+Tree 의 정렬 순서다. (a, b) 인덱스는 a 로 먼저 정렬되고 같은 a 안에서 b 로 정렬된다 — a 가 불확정이면 트리를 내려갈 출발점이 없다. 전화번호부를 '이름'으로 못 찾는 것과 같다.");
-        evidence.note("주의 — 후행 컬럼만 줘도 PostgreSQL 16 의 EXPLAIN 은 'Index Only Scan ... Index Cond: (b = 42)' 라고 찍는다. 이 랩도 처음에는 'Index Cond 가 있으면 제대로 탄 것'으로 판별했다가 틀렸다. Index Cond 로 나온다고 트리를 좁혀 내려간 것이 아니라, 인덱스 전체를 훑으면서 조건을 인덱스 안에서 확인한 것뿐이다.");
-        evidence.note("그래서 '인덱스를 탔는가'는 스캔 노드 이름이나 Index Cond 유무가 아니라 비용·예상 행수·(EXPLAIN ANALYZE 라면) 실제 읽은 블록 수로 판단해야 한다. 위 관측값에서 선행 컬럼은 비용 8 대, 후행 컬럼만은 3700 대로 수백 배 차이가 난다 — 같은 'Index Cond' 인데도 그렇다.");
-        evidence.note("그래서 복합 인덱스의 컬럼 순서는 '선택도'가 아니라 '실제 쿼리에서 항상 조건에 들어가는 컬럼이 무엇인가'로 정한다. 멀티테넌트라면 tenant_id 가 사실상 항상 선두다(DB-13).");
-        evidence.note("면접에서 잘 안 나오는 실무 함정: Index Only Scan 은 '인덱스만으로 답할 수 있음'만으로는 부족하고 visibility map 이 세팅돼 있어야 한다. 그래서 방금 대량 적재한 테이블은 VACUUM 전까지 Index Only Scan 이 안 나온다. EXPLAIN 에 Heap Fetches 가 크게 찍힌다면 같은 이유다.");
-        evidence.note("커버링 인덱스는 힙 접근을 없애 빠르지만, 인덱스가 넓어져 쓰기 비용과 캐시 점유가 늘어난다. PostgreSQL 은 INCLUDE 절로 키가 아닌 컬럼만 얹을 수도 있다.");
+        evidence.note("理由は B+Tree のソート順だ。(a, b) インデックスはまず a でソートされ、同じ a の中で b でソートされる — a が不確定だとツリーを降りる出発点がない。電話帳を「名」で引けないのと同じだ。");
+        evidence.note("注意 — 後続カラムだけを指定しても PostgreSQL 16 の EXPLAIN は 'Index Only Scan ... Index Cond: (b = 42)' と出力する。このラボも最初は「Index Cond があればまともに使えている」と判別して間違えた。Index Cond と表示されてもツリーを絞り込んで降りたわけではなく、インデックス全体を舐めながら条件をインデックス内で確認しただけだ。");
+        evidence.note("だから「インデックスを使ったか」はスキャンノード名や Index Cond の有無ではなく、コスト・推定行数・(EXPLAIN ANALYZE なら)実際に読んだブロック数で判断すべきだ。上の観測値では先頭カラムはコスト 8 台、後続カラムのみは 3700 台で数百倍の差がある — 同じ 'Index Cond' なのにだ。");
+        evidence.note("そのため複合インデックスのカラム順は「選択度」ではなく「実際のクエリで常に条件に入るカラムは何か」で決める。マルチテナントなら tenant_id が事実上常に先頭だ(DB-13)。");
+        evidence.note("面接ではあまり出ない実務の落とし穴: Index Only Scan は「インデックスだけで答えられる」だけでは足りず、visibility map がセットされている必要がある。だから大量ロードした直後のテーブルは VACUUM するまで Index Only Scan にならない。EXPLAIN で Heap Fetches が大きく出ているなら同じ理由だ。");
+        evidence.note("カバリングインデックスはヒープアクセスをなくして速いが、インデックスが太くなり書き込みコストとキャッシュ占有が増える。PostgreSQL は INCLUDE 句でキーでないカラムだけを載せることもできる。");
     }
 
     private String explain(String sql) {
@@ -116,21 +116,21 @@ public class CompositeIndexCase extends VerificationCase {
         return String.join(" / ", lines).replaceAll("\\s+", " ").trim();
     }
 
-    /** 계획에 우리 인덱스 이름이 나오는가. */
+    /** 計画に自前のインデックス名が出てくるか。 */
     private boolean usesIndex(String plan) {
         return plan.toLowerCase(Locale.ROOT).contains("idx_composite_ab");
     }
 
     /**
-     * 계획의 최상위 노드 총비용({@code cost=시작..총}의 뒤쪽 값)을 뽑는다.
+     * 計画の最上位ノードの総コスト({@code cost=開始..総} の後ろの値)を取り出す。
      *
-     * <p>'인덱스를 제대로 탔는가'를 노드 이름이나 Index Cond 유무로 판별할 수 없어서(위 메모)
-     * 옵티마이저가 매긴 비용을 직접 비교한다.
+     * <p>「インデックスをまともに使ったか」をノード名や Index Cond の有無で判別できないので(上のメモ)、
+     * オプティマイザが付けたコストを直接比較する。
      */
     private double totalCost(String plan) {
         Matcher matcher = TOTAL_COST.matcher(plan);
         if (!matcher.find()) {
-            throw new IllegalStateException("계획에서 비용을 읽지 못했다: " + plan);
+            throw new IllegalStateException("計画からコストを読み取れなかった: " + plan);
         }
         return Double.parseDouble(matcher.group(1));
     }

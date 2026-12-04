@@ -14,12 +14,12 @@ public class SelfInvocationService {
         this.self = self;
     }
 
-    /** 안티패턴: this 로 호출하면 프록시를 거치지 않아 @Transactional 이 무시된다. */
+    /** アンチパターン: this で呼ぶとプロキシを経由せず @Transactional が無視される。 */
     public String callInnerDirectly() {
         return innerTransactional();
     }
 
-    /** 우회책: 프록시 빈을 다시 꺼내 호출한다. */
+    /** 回避策: プロキシ Bean を取り直して呼ぶ。 */
     public String callInnerThroughProxy() {
         return self.getObject().innerTransactional();
     }
