@@ -317,6 +317,67 @@ MySQL / InnoDB 版、TPC-DS × MySQL 版も測り、エンジンを変えても�
 | 対照群 | replica1（遅延なし） | 270.1秒 | 完了 | 10行 |
 | 処置群 | replica2（遅延75秒） | 450.1秒（タイムアウト） | **未完了** | 449行 |
 
+### cutover 約1.1〜1.4秒の正体 — gh-ost 自身のアイドル1秒 sleep（ソースレベルで確定）
+
+この記事にいただいたコメントで、`atomicCutOver()`/`retryOperation()` の固定1秒
+リトライ sleep が原因ではないか、というご指摘をいただきました。gh-ost のソース
+（`github/gh-ost`）を取得し、`--verbose` で cutover ログを出し、各行に ms 精度の
+タイムスタンプを付けて（`gh-ost ... 2>&1 | ts '%.s'`）実測したところ、**その仮説は
+反証されました**。RENAME が processlist 上で "metadata lock" として現れるのを
+確認する `ExpectProcess()` は実測で **0.67ms で初回成功**しており、`retryOperation()`
+のリトライ自体は発生していませんでした。
+
+実際の約1秒は、その前段の `waitForEventsUpToLock()`（`go/logic/migrator.go:
+1789-1827`）で gh-ost 自身がログに実測値を出していました:
+
+```
+INFO Writing changelog state: AllEventsUpToLockProcessed:1796486514464466978
+INFO Waiting for events up to lock
+INFO Waiting for events up to lock: got AllEventsUpToLockProcessed:...
+INFO Done waiting for events up to lock; duration=976.868334ms
+```
+
+最初はこれを「changelog マーカーが binlog を経由してストリーマーへ戻ってくる
+往復遅延」と推測しましたが、この推測も誤りでした。本当の原因は
+`executeWriteFuncs()`（`go/logic/migrator.go:3259-3315`）のこの分岐でした:
+
+```go
+default:
+  // Hmmmmm... nothing in the queue; no events, but also no row copy.
+  // This is possible upon load. Let's just sleep it over.
+  mgtr.migrationContext.Log.Debugf("Getting nothing in the write queue. Sleeping...")
+  time.Sleep(time.Second)   // go/logic/migrator.go:3310
+```
+
+cutover がマジックロックを取得した瞬間、背景書き込みが止まってイベントキューが
+空になりますが、まさにそのタイミングで適用ループが「キューに何もないから1秒
+眠る」に入ってしまいます — **ロックを取る行為そのものが、そのロックを解除する
+条件（キューが再び満たされること）の供給を絶ってしまう**のです。ソースを
+パッチして `time.Sleep(time.Second)` を `time.Sleep(10 * time.Millisecond)` に
+変え、1,000万行で A/B 計測して確定しました:
+
+| バージョン | アイドル sleep | `waitForEventsUpToLock` duration | cutover ブロック |
+|---|---|---|---|
+| 標準 | 1秒 | 975.806ms / 976.868ms（背景負荷ゼロでも再現） | 1,072〜1,431ms |
+| パッチ（1秒→10ms） | 10ms | 10.552ms | 178〜468ms |
+
+`duration` が sleep の値にそのまま追従しています（1秒→975.8ms、10ms→10.55ms）—
+適用ループが起きた時点でマーカーは既にキューに入っていたということで、binlog の
+往復自体は1ms未満（10.55−10=0.55ms）でした。「binlog の往復が遅い」という推測にも
+根拠はなく、何かが隠れていたのではなく **sleep そのものがほぼ全部**でした。
+
+パッチ版でも cutover ブロックは178msと468msでばらつきますが、`duration` は
+どちらも10ms台で固定されているので、この差は `waitForEventsUpToLock` の外側
+（ロック取得・RENAME・`ExpectProcess`・書き込み空白計測の粒度）に起因する回ごとの
+変動です — 標準版が1,072〜1,431msでばらついていたのと同じ性質です。
+
+**結論**: gh-ost の atomic cutover が約1秒に固定されるのは MySQL 側の周期的な
+メカニズムではなく、**gh-ost 自身の `executeWriteFuncs()` のアイドル1秒 sleep**
+です。cutover がマジックロックを取得すると背景書き込みが止まってイベントキューが
+空になり、その瞬間に適用ループが1秒眠ってしまいます — ブロックされる約1.1秒の
+うち約965msがこのアイドル sleep で、残りの約100〜470msが実際の cutover 処理
+（回ごとに変動）です。
+
 ### 自分が出した測定値の誤りを発見し、訂正しました
 
 gh-ost の cutover を当初「6〜12ms」と記録していましたが、背景負荷をかけるローダーが
