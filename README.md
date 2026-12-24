@@ -1,9 +1,5 @@
 # SQL Tuning Lab
 
-> 📁 DB チューニングの実測とは別に、業種別の業務ドメインモデリング（小売・卸売 / 銀行 / 製造業）も収録しています。
-> ユースケース・クラス図・プロセスまで一式そろっているので、先にそちらを見たい方は
-> [「業種別ドメインモデリング」セクション](#業種別ドメインモデリング--小売卸売--銀行--製造業)へ。
-
 ベンチマークデータセット5種（TPC-H, TPC-DS, pgbench, sysbench, GitHub Archive）で
 SQL チューニングを検証する Spring Boot 4.2（Java 21）+ Gradle マルチモジュールプロジェクトです。
 以下は実際に測定した主な結果です。詳細は
@@ -78,29 +74,6 @@ JDK 21・JDK 25 の両方で 51件すべて CONFIRMED です。
 事前に固定した判定基準のうち1件は**基準の立て方自体が誤っていた**ので、そう記録しています。
 
 → [docs/vthread-pinning-design.md](docs/vthread-pinning-design.md)
-
-### 業種別ドメインモデリング — 小売・卸売 / 銀行 / 製造業
-
-DBチューニングの実測とは別軸で、業種ごとに業務構造がどう違うかをユースケース・クラス図・プロセスで整理した設計ドキュメント群です。
-
-- **小売・卸売 販売管理**（締め請求・インボイス端数処理・入金消込・売価還元法）:
-  [概要](docs/jp-retail-wholesale-overview-ja.md) /
-  [ユースケース](docs/jp-retail-wholesale-usecases-ja.md) /
-  [クラス図](docs/jp-retail-wholesale-class-diagram-ja.md) /
-  [プロセス](docs/jp-retail-wholesale-processes-ja.md)
-- **銀行 勘定系**（預金・内国為替・全銀システム・赤黒訂正・日締め/夜間バッチ）:
-  [概要](docs/jp-banking-overview-ja.md) /
-  [ユースケース](docs/jp-banking-usecases-ja.md) /
-  [クラス図](docs/jp-banking-class-diagram-ja.md) /
-  [プロセス](docs/jp-banking-processes-ja.md)
-- **製造業**（自動車部品組立・BOMバージョン管理・ロットトレーサビリティ・標準原価差異）:
-  [概要](docs/jp-manufacturing-overview-ja.md) /
-  [ユースケース](docs/jp-manufacturing-usecases-ja.md) /
-  [クラス図](docs/jp-manufacturing-class-diagram-ja.md) /
-  [プロセス](docs/jp-manufacturing-processes-ja.md)
-
-業種が変わっても「過去の記録は書き換えず新しい記録を積み増す」(BOM/Disclosureのバージョン管理)、
-「台帳+集計はビュー」(工程実績/ProjectAssignment)という設計パターンが繰り返し現れます。
 
 ### 未了の項目
 
