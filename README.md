@@ -75,6 +75,29 @@ JDK 21・JDK 25 の両方で 51件すべて CONFIRMED です。
 
 → [docs/vthread-pinning-design.md](docs/vthread-pinning-design.md)
 
+### 業種別ドメインモデリング — 小売・卸売 / 銀行 / 製造業
+
+DBチューニングの実測とは別軸で、業種ごとに業務構造がどう違うかをユースケース・クラス図・プロセスで整理した設計ドキュメント群です。
+
+- **小売・卸売 販売管理**（締め請求・インボイス端数処理・入金消込・売価還元法）:
+  [概要](docs/jp-retail-wholesale-overview-ja.md) /
+  [ユースケース](docs/jp-retail-wholesale-usecases-ja.md) /
+  [クラス図](docs/jp-retail-wholesale-class-diagram-ja.md) /
+  [プロセス](docs/jp-retail-wholesale-processes-ja.md)
+- **銀行 勘定系**（預金・内国為替・全銀システム・赤黒訂正・日締め/夜間バッチ）:
+  [概要](docs/jp-banking-overview-ja.md) /
+  [ユースケース](docs/jp-banking-usecases-ja.md) /
+  [クラス図](docs/jp-banking-class-diagram-ja.md) /
+  [プロセス](docs/jp-banking-processes-ja.md)
+- **製造業**（自動車部品組立・BOMバージョン管理・ロットトレーサビリティ・標準原価差異）:
+  [概要](docs/jp-manufacturing-overview-ja.md) /
+  [ユースケース](docs/jp-manufacturing-usecases-ja.md) /
+  [クラス図](docs/jp-manufacturing-class-diagram-ja.md) /
+  [プロセス](docs/jp-manufacturing-processes-ja.md)
+
+業種が変わっても「過去の記録は書き換えず新しい記録を積み増す」(BOM/Disclosureのバージョン管理)、
+「台帳+集計はビュー」(工程実績/ProjectAssignment)という設計パターンが繰り返し現れます。
+
 ### 未了の項目
 
 X-5（オンラインインデックス作成）は512行での構造検証までで、1,000万行での実測はまだ行って
