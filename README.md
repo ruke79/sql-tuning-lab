@@ -856,11 +856,11 @@ INSTANT도 INPLACE도 거부된다** — gh-ost·pt-online-schema-change가 존�
 ./scripts/mysql-osc/teardown.sh         # 완전히 치운다
 ```
 
-이 환경 실측(10,000,000행, MySQL 8.4.11): ADD COLUMN(INSTANT) 198ms·공백 71ms,
-네이티브 MODIFY(COPY) 29.9초 중 29.8초(100%)가 쓰기 차단, gh-ost는 청크 10,000에서
-74,900행/초를 내면서도 cutover 블로킹은 청크 크기와 무관하게 ~900ms대 — COPY 대비
-자릿수가 다르다. 정상 replica 대조군은 231.8초에 완료(쓰로틀 0회), 74초 지연시킨
-replica 처치군은 450초 타임아웃까지 쓰로틀 449회로 못 끝냈다. 자세한 수치와 겪은
+이 환경 실측(10,000,000행, MySQL 8.4.11): ADD COLUMN(INSTANT) 70ms·공백 2ms,
+네이티브 MODIFY(COPY) 17.5초 중 15.2초(87%)가 쓰기 차단, gh-ost는 청크 10,000에서
+83,316행/초를 내면서도 cutover 블로킹은 청크 크기와 무관하게 ~1.1~1.4초 — COPY 대비
+자릿수가 다르다. 정상 replica 대조군은 270.1초에 완료(쓰로틀 10줄), 75초 지연시킨
+replica 처치군은 450.1초 타임아웃까지 쓰로틀 449줄로 못 끝냈다. 자세한 수치와 겪은
 함정(8.4의 `mysql_native_password` 기본 비활성화, gh-ost의 replica 직접 접속 계정
 문제, Docker 익명 볼륨 고아 등)은 매핑 문서 **[§X-2](docs/experiments.md#x-2--무정지-스키마-변경--intbigint-네이티브-copy-vs-gh-ost)**.
 
